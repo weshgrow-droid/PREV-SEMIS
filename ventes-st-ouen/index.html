@@ -88,6 +88,7 @@ small.m{color:var(--mut)}
       <button data-t="cli">Clients</button>
       <button data-t="mat">Matrice client × variété</button>
       <button data-t="sea">Saisonnalité</button>
+      <button data-t="asso">Assolement</button>
       <button data-t="plan">Plan 2027</button>
     </nav>
 
@@ -116,6 +117,20 @@ small.m{color:var(--mut)}
       <div class="card"><h3>Saisonnalité par mois</h3><p class="note">Ce qui a été vendu chaque mois, selon la mesure choisie. Sert à caler les dates de semis et de plantation.</p><div id="tblSea"></div></div>
       <div class="card"><h3>Rythme hebdomadaire (unités)</h3>
         <p class="note">Sur les semaines où la variété a été vendue : moyenne, semaine la plus forte (pic) et nombre de semaines actives. Le pic sert à dimensionner les surfaces.</p><div id="tblWeek"></div></div>
+    </section>
+
+    <section id="t-asso" class="hide">
+      <div class="kpis" id="aKpis"></div>
+      <div class="card"><h3>Rendement de l'assolement 2026 et surfaces 2027</h3>
+        <p class="note"><b>% vendu</b> = part de la récolte possible réellement vendue (colonne « % Rec sur Pot »). <b>CA potentiel</b> = CA vendu ÷ % vendu, c'est ce que la surface aurait rapporté si tout avait été vendu. <b>Invendu</b> = CA potentiel − CA vendu, c'est ce qu'on peut gagner <i>à surface égale</i> en trouvant des clients. <b>Clients en plus</b> = invendu ÷ CA moyen d'un client de la variété (hors 1er client). Les colonnes m² 2026, % vendu, m² 2027 et % vendu visé 2027 se modifient et sont mémorisées.</p>
+        <div class="filters"><button id="aReco">Reprendre les m² 2027 suggérés</button><button id="aReset">Revenir aux valeurs 2026 d'origine</button><button id="aExport">Exporter (CSV)</button></div>
+        <div id="tblAsso"></div></div>
+      <div class="card"><h3>Comment lire la suggestion</h3><p class="note">
+        <b>Augmenter</b> : 90 % ou plus de la récolte vendue, la demande dépasse ce qu'on produit (+20 % de surface proposés).<br>
+        <b>Maintenir</b> : 70 à 90 % vendu.<br>
+        <b>Maintenir + vendre</b> : moins de 70 % vendu, mais la surface rapporte bien si elle est vendue (CA potentiel/m² ≥ moyenne de la ferme). Garder la surface et chercher des clients.<br>
+        <b>Réduire</b> : moins de 70 % vendu et un CA potentiel/m² sous la moyenne. Surface proposée = surface réellement vendue + 15 % de marge.<br>
+        <b>Arrêter</b> : rien de vendu.</p></div>
     </section>
 
     <section id="t-plan" class="hide">
@@ -241,7 +256,7 @@ function render(){
     [eur(tot),'CA HT'],[n0(totU),'Unités livrées'],[cl.size,'Clients'],[vs.size,gk=='cult'?'Cultures':'Produits'],
     [pct(tot?gros/tot:0),'CA grossistes'],[n0(free),'Unités gratuites (prix 0)']
   ].map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
-  ({var:rVar,cli:rCli,mat:rMat,sea:rSea,plan:rPlan})[S.tab](rs,gk,meas,tot);
+  ({var:rVar,cli:rCli,mat:rMat,sea:rSea,asso:rAsso,plan:rPlan})[S.tab](rs,gk,meas,tot);
 }
 
 function rVar(rs,gk,meas,tot){
@@ -301,6 +316,63 @@ function rSea(rs,gk,meas){
   const cols=[{t:gk=='cult'?'Culture':'Produit',k:'k',l:1},{t:'Unités',k:'u'},{t:'Semaines actives',k:'nw'},{t:'Moy./semaine',k:'avg'},{t:'Pic hebdo',k:'pk'},{t:'Semaine du pic',k:'pkw',l:1},{t:'1re vente',k:'first',l:1},{t:'Dernière vente',k:'last',l:1}];
   tblWeek.innerHTML='<table>'+th('wk',cols)+w.map(x=>`<tr><td>${esc(x.k)}</td><td>${n0(x.u)}</td><td>${x.nw}</td><td>${n1(x.avg)}</td><td>${n0(x.pk)}</td><td class="l">${x.pkw}</td><td class="l">${x.first}</td><td class="l">${x.last}</td></tr>`).join('')+'</table>';
 }
+
+// ---------- Assolement ----------
+const LS_ASSO='wg_stouen_asso';
+const ASSO_2026=[['Achillée millefeuille',15,40],['Agastache',15,70],['Amarante',30,50],['Basilic Pourpre',105,80],['Basilic Thaï',105,80],['Courgette',570,100],['Cucamelon',30,60],['Estragon Mexique',15,15],['Fenouil',60,20],['Ficoïde Glaciale',15,70],["Fleur d'ail",45,60],['Geranium Rosae',30,20],['Livèche',330,60],['Mélisse',90,70],['Mouron des Oiseaux',15,100],['Origan Zaatar',15,90],['Oseille Veine',15,80],['Piment Biquinho',150,50],['Tagète Citron',45,90],['Tagète Française',15,70],['Tagète Passion',15,50],['Petit Pois Larme',45,20],['Piments divers',0,0],['Ciboule de Chine',0,0],['Roquette',15,0],['Surface vide',120,0]];
+const assoKey=r=> r.var=='Piment Biquinho'?'Piment Biquinho':(r.cult=='Piments'?'Piments divers':r.cult);
+function assoState(){ let st; try{ st=JSON.parse(lsGet(LS_ASSO)||'null') }catch(e){}
+  if(!st){ st={}; ASSO_2026.forEach(([k,m,p])=>st[k]={m2:m,p:p,m27:null,p27:null}) } return st; }
+function assoSave(st){ lsSet(LS_ASSO,JSON.stringify(st)) }
+const r5=v=>Math.max(0,Math.round(v/5)*5);
+function assoCalc(rs){
+  const st=assoState(), by=new Map();
+  rs.forEach(r=>{const k=assoKey(r); let g=by.get(k); if(!g){g={ca:0,cli:new Map()};by.set(k,g)} g.ca+=r.ca; g.cli.set(r.client,(g.cli.get(r.client)||0)+r.ca)});
+  for(const k of by.keys()) if(!st[k]) st[k]={m2:0,p:0,m27:null,p27:null};
+  const L=Object.entries(st).map(([k,a])=>{ const g=by.get(k)||{ca:0,cli:new Map()};
+    const cs=[...g.cli.values()].sort((x,y)=>y-x), rest=cs.slice(1);
+    const p=a.p/100, pot=p>0?g.ca/p:g.ca;
+    return {k,m2:+a.m2||0,p:a.p,ca:g.ca,cam2:a.m2?g.ca/a.m2:0,pot,potm2:a.m2?pot/a.m2:0,inv:pot-g.ca,nc:cs.length,
+      dep:g.ca?cs[0]/g.ca:0,avgCli:rest.length?rest.reduce((x,y)=>x+y,0)/rest.length:(cs[0]||0),m27:a.m27,p27:a.p27}});
+  const prod=L.filter(x=>x.m2&&x.ca), avgPot=prod.reduce((s,x)=>s+x.pot,0)/(prod.reduce((s,x)=>s+x.m2,0)||1);
+  L.forEach(x=>{
+    if(x.k=='Surface vide'){x.reco='—';x.sug=x.m2;}
+    else if(!x.m2&&x.ca){x.reco='Surface à renseigner';x.sug=0}
+    else if(!x.ca){x.reco='Arrêter';x.sug=0}
+    else if(x.p>=90){x.reco='Augmenter';x.sug=r5(x.m2*1.2)}
+    else if(x.p>=70){x.reco='Maintenir';x.sug=x.m2}
+    else if(x.potm2>=avgPot){x.reco='Maintenir + vendre';x.sug=x.m2}
+    else {x.reco='Réduire';x.sug=r5(x.m2*x.p/100*1.15)||5}
+    x.addCli=x.avgCli?x.inv/x.avgCli:0;
+    const m27=x.m27??x.m2, p27=(x.p27??x.p)/100;
+    x.M27=m27; x.P27=x.p27??x.p; x.ca27=x.m2?x.potm2*m27*p27:x.ca;
+  });
+  L.sort((a,b)=>(b.k=='Surface vide'?-1:0)-(a.k=='Surface vide'?-1:0)||b.ca-a.ca);
+  return {L,avgPot,st};
+}
+function rAsso(rs){
+  const {L,avgPot}=assoCalc(rs);
+  const T=k=>L.reduce((s,x)=>s+(x[k]||0),0);
+  const m2=T('m2'), m27=T('M27');
+  aKpis.innerHTML=[[n0(m2)+' m²','Surface 2026'],[eur(T('ca')),'CA vendu 2026'],[eur(T('pot')),'CA potentiel si tout vendu'],[eur(T('inv')),'Invendu à surface égale'],[n0(avgPot)+' €/m²','CA potentiel moyen / m²'],[n0(m27)+' m²','Surface 2027'+(m27!=m2?` (${m27>m2?'+':''}${n0(m27-m2)})`:'')],[eur(T('ca27')),'CA 2027 estimé']]
+    .map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  const cls={'Augmenter':'','Maintenir':'','Maintenir + vendre':'','Réduire':'r','Arrêter':'r','Surface à renseigner':'r','—':''};
+  const inp=(k,f,v,w=64)=>`<input type="number" step="${f.includes('p')?5:5}" data-k="${esc(k)}" data-f="${f}" value="${v??''}" style="width:${w}px;text-align:right">`;
+  let h='<table><tr><th>Variété</th><th>m² 2026</th><th>% vendu</th><th>CA vendu</th><th>CA / m²</th><th>CA potentiel</th><th>Potentiel / m²</th><th>Invendu</th><th>Clients</th><th>Dépendance</th><th>Clients en plus*</th><th class="l">Suggestion</th><th>m² suggérés</th><th>m² 2027</th><th>% visé 2027</th><th>CA 2027</th></tr>';
+  for(const x of L){ const sv=x.k=='Surface vide';
+    h+=`<tr><td>${esc(x.k)}</td><td>${inp(x.k,'m2',x.m2)}</td><td>${sv?'':inp(x.k,'p',x.p,68)}</td><td>${sv?'':eur(x.ca)}</td><td>${sv||!x.m2?'':n0(x.cam2)+' €'}</td><td>${sv?'':eur(x.pot)}</td><td style="${x.potm2>=avgPot?'color:var(--g);font-weight:600':''}">${sv||!x.m2?'':n0(x.potm2)+' €'}</td><td>${sv||x.inv<1?'':eur(x.inv)}</td><td>${sv?'':x.nc}</td><td class="${x.dep>.6?'dep':''}">${sv||!x.ca?'':pct(x.dep)}</td><td>${x.addCli>=.5?n0(Math.ceil(x.addCli)):''}${x.addCli>=.5?` <small class="m">à ${n0(x.avgCli)} €</small>`:''}</td><td class="l">${sv?'':`<span class="pill ${cls[x.reco]}">${x.reco}</span>`}</td><td>${sv?'':n0(x.sug)}</td><td>${inp(x.k,'m27',x.m27)}</td><td>${sv?'':inp(x.k,'p27',x.p27,68)}</td><td>${sv?'':eur(x.ca27)}</td></tr>`; }
+  h+=`<tr class="grp"><td>Total</td><td>${n0(m2)}</td><td>${pct(T('ca')/(T('pot')||1))}</td><td>${eur(T('ca'))}</td><td>${n0(T('ca')/(m2||1))} €</td><td>${eur(T('pot'))}</td><td>${n0(avgPot)} €</td><td>${eur(T('inv'))}</td><td></td><td></td><td></td><td></td><td>${n0(L.filter(x=>x.k!='Surface vide').reduce((s,x)=>s+x.sug,0))}</td><td>${n0(m27)}</td><td></td><td>${eur(T('ca27'))}</td></tr></table>`;
+  h+='<p class="note">* Nombre de clients à trouver pour vendre l\'invendu, au CA moyen 2026 d\'un client de cette variété hors premier client (montant indiqué). Les m² 2027 et % visés vides reprennent les valeurs 2026. CA 2027 = potentiel/m² × m² 2027 × % visé, à prix 2026.</p>';
+  tblAsso.innerHTML=h;
+  tblAsso.querySelectorAll('input[data-k]').forEach(i=>i.onchange=()=>{const st=assoState(); const a=st[i.dataset.k]||(st[i.dataset.k]={m2:0,p:0}); const v=i.value===''?null:+i.value; a[i.dataset.f]=(i.dataset.f=='m2'||i.dataset.f=='p')?(v??0):v; assoSave(st); render()});
+  S.asso=L;
+}
+aReco.onclick=()=>{ const st=assoState(); (S.asso||[]).forEach(x=>{ if(st[x.k]&&x.k!='Surface vide') st[x.k].m27=x.sug }); const used=(S.asso||[]).filter(x=>x.k!='Surface vide').reduce((s,x)=>s+x.sug,0), tot=(S.asso||[]).reduce((s,x)=>s+x.m2,0); if(st['Surface vide']) st['Surface vide'].m27=Math.max(0,tot-used); assoSave(st); render() };
+aReset.onclick=()=>{ if(confirm("Revenir aux surfaces et % de 2026 d'origine ?")){ lsDel(LS_ASSO); render() } };
+aExport.onclick=()=>{ const L=S.asso||[]; const lines=[['Variete','m2 2026','% vendu','CA vendu','CA/m2','CA potentiel','Potentiel/m2','Invendu','Nb clients','Clients en plus','Suggestion','m2 suggeres','m2 2027','% vise 2027','CA 2027'].join(';')];
+  const f=v=>(Math.round(v*100)/100).toString().replace('.',',');
+  L.forEach(x=>lines.push([x.k,x.m2,x.p,f(x.ca),f(x.cam2),f(x.pot),f(x.potm2),f(x.inv),x.nc,Math.ceil(x.addCli||0),x.reco,x.sug,x.M27,x.P27,f(x.ca27)].join(';')));
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\n')],{type:'text/csv'})); a.download='assolement_2027_st_ouen.csv'; a.click(); };
 
 function planState(){ try{ return JSON.parse(lsGet(LS_PLAN)||'{}') }catch(e){ return {} } }
 function rPlan(rs){
