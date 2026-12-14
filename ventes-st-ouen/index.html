@@ -129,7 +129,7 @@ small.m{color:var(--mut)}
       </div>
       <div class="kpis" id="eKpis"></div>
       <div class="card"><h3>CA par variété : référence vs comparée</h3><div class="chartbox"><canvas id="cEvo"></canvas></div></div>
-      <div class="card"><h3>Évolution par variété</h3><p class="note">Utilise les filtres du haut (type de client, regroupement, recherche) mais pas l'année ni les mois.</p><div id="tblEvo"></div></div>
+      <div class="card"><h3>Évolution par variété</h3><p class="note">Cliquez une variété pour voir quels clients ont acheté plus, moins, ou ont arrêté. Le tableau suit les filtres du haut (type de client, regroupement, recherche), mais pas l'année ni les mois.</p><div id="tblEvo"></div></div>
       <div class="card"><h3>Évolution par client</h3><div id="tblEvoCli"></div></div>
     </section>
 
@@ -373,20 +373,47 @@ function rEvo(rs0,gk){
       return {k,seg:b.seg||a.seg,caA:a.ca,caB:b.ca,d:b.ca-a.ca,dp:dpct(a.ca,b.ca),uA:a.u,uB:b.u,cA:a.cli.size,cB:b.cli.size,pmA:pm(a),pmB:pm(b),
         st:!a.ca&&b.ca?'Nouveau':a.ca&&!b.ca?'Disparu':''} }) };
   const V=cmp(gk), C=cmp('client');
+  S.evo={rA,rB,yA,yB,gk,cut};
+  const cliMap=(rs)=>{const m=new Map(); rs.forEach(r=>{const k=r[gk]+'|'+r.client; m.set(k,(m.get(k)||0)+r.ca)}); return m};
+  const mA=cliMap(rA), mB=cliMap(rB);
+  V.forEach(x=>{ let up=0,dn=0; const cs=new Set([...mA.keys(),...mB.keys()].filter(k=>k.startsWith(x.k+'|')));
+    cs.forEach(k=>{const d=(mB.get(k)||0)-(mA.get(k)||0); if(d>0.5) up++; else if(d<-0.5) dn++}); x.up=up; x.dn=dn; });
   const tA=rA.reduce((s,r)=>s+r.ca,0), tB=rB.reduce((s,r)=>s+r.ca,0);
   const cA=new Set(rA.map(r=>r.client)), cB=new Set(rB.map(r=>r.client));
   eKpis.innerHTML=[[eur(tA),`CA ${yA}${cut}`],[eur(tB),`CA ${yB}${cut}`],[fmtD(tB-tA),'Écart'],[fmtP(dpct(tA,tB)),'Évolution'],
     [`${cA.size} → ${cB.size}`,'Clients'],[`${[...cB].filter(c=>!cA.has(c)).length} / ${[...cA].filter(c=>!cB.has(c)).length}`,'Clients gagnés / perdus']]
     .map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
   sortable('evo',null,V,'caB');
-  const cols=[{t:gk=='cult'?'Culture':'Produit',k:'k',l:1},{t:'CA '+yA,k:'caA'},{t:'CA '+yB,k:'caB'},{t:'Écart €',k:'d'},{t:'Évol. %',k:'dp'},{t:'Unités '+yA,k:'uA'},{t:'Unités '+yB,k:'uB'},{t:'Prix moy. '+yA,k:'pmA'},{t:'Prix moy. '+yB,k:'pmB'},{t:'Clients '+yA,k:'cA'},{t:'Clients '+yB,k:'cB'},{t:'',k:'st',l:1}];
-  tblEvo.innerHTML='<table>'+th('evo',cols)+V.map(x=>`<tr><td>${esc(x.k)}</td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${x.caA||x.caB?fmtP(x.dp):''}</td><td>${n0(x.uA)}</td><td>${n0(x.uB)}</td><td>${x.pmA?x.pmA.toFixed(2)+' €':'–'}</td><td>${x.pmB?x.pmB.toFixed(2)+' €':'–'}</td><td>${x.cA}</td><td>${x.cB}</td><td class="l">${x.st?`<span class="pill ${x.st=='Disparu'?'r':''}">${x.st}</span>`:''}</td></tr>`).join('')
-    +`<tr class="grp"><td>Total</td><td>${eur(tA)}</td><td>${eur(tB)}</td><td>${fmtD(tB-tA)}</td><td>${fmtP(dpct(tA,tB))}</td><td colspan="7"></td></tr></table>`;
+  const cols=[{t:gk=='cult'?'Culture':'Produit',k:'k',l:1},{t:'CA '+yA,k:'caA'},{t:'CA '+yB,k:'caB'},{t:'Écart €',k:'d'},{t:'Évol. %',k:'dp'},{t:'Unités '+yA,k:'uA'},{t:'Unités '+yB,k:'uB'},{t:'Prix moy. '+yA,k:'pmA'},{t:'Prix moy. '+yB,k:'pmB'},{t:'Clients '+yA,k:'cA'},{t:'Clients '+yB,k:'cB'},{t:'Clients ↑',k:'up'},{t:'Clients ↓',k:'dn'},{t:'',k:'st',l:1}];
+  tblEvo.innerHTML='<table>'+th('evo',cols)+V.map(x=>`<tr class="click" data-evo="${esc(x.k)}"><td>${esc(x.k)}</td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${x.caA||x.caB?fmtP(x.dp):''}</td><td>${n0(x.uA)}</td><td>${n0(x.uB)}</td><td>${x.pmA?x.pmA.toFixed(2)+' €':'–'}</td><td>${x.pmB?x.pmB.toFixed(2)+' €':'–'}</td><td>${x.cA}</td><td>${x.cB}</td><td style="color:var(--g)">${x.up||''}</td><td style="color:var(--warn)">${x.dn||''}</td><td class="l">${x.st?`<span class="pill ${x.st=='Disparu'?'r':''}">${x.st}</span>`:''}</td></tr>`).join('')
+    +`<tr class="grp"><td>Total</td><td>${eur(tA)}</td><td>${eur(tB)}</td><td>${fmtD(tB-tA)}</td><td>${fmtP(dpct(tA,tB))}</td><td colspan="9"></td></tr></table>`;
+  tblEvo.querySelectorAll('tr[data-evo]').forEach(tr=>tr.onclick=()=>detailEvo(tr.dataset.evo));
   sortable('evoc',null,C,'caB');
   const cc=[{t:'Client',k:'k',l:1},{t:'Type',k:'seg',l:1},{t:'CA '+yA,k:'caA'},{t:'CA '+yB,k:'caB'},{t:'Écart €',k:'d'},{t:'Évol. %',k:'dp'},{t:'',k:'st',l:1}];
   tblEvoCli.innerHTML='<table>'+th('evoc',cc)+C.map(x=>`<tr><td>${esc(x.k)}</td><td class="l"><span class="pill ${x.seg=='Restaurant'?'r':''}">${x.seg}</span></td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${x.caA||x.caB?fmtP(x.dp):''}</td><td class="l">${x.st?`<span class="pill ${x.st=='Disparu'?'r':''}">${x.st}</span>`:''}</td></tr>`).join('')+'</table>';
   const top=[...V].sort((a,b)=>Math.max(b.caA,b.caB)-Math.max(a.caA,a.caB)).slice(0,15);
   chart('cEvo',{type:'bar',data:{labels:top.map(x=>x.k),datasets:[{label:String(yA),data:top.map(x=>x.caA),backgroundColor:'#c9d9bf'},{label:String(yB),data:top.map(x=>x.caB),backgroundColor:'#2f6b3a'}]},options:{maintainAspectRatio:false,scales:{y:{ticks:{callback:v=>n0(v)}},x:{ticks:{autoSkip:false}}}}});
+}
+
+function detailEvo(v){
+  const {rA,rB,yA,yB,gk,cut}=S.evo;
+  const agg=rs=>{const m=new Map(); rs.filter(r=>r[gk]==v).forEach(r=>{const g=m.get(r.client)||{ca:0,u:0,seg:r.seg}; g.ca+=r.ca; g.u+=r.u; m.set(r.client,g)}); return m};
+  const A=agg(rA), B=agg(rB);
+  const L=[...new Set([...A.keys(),...B.keys()])].map(c=>{const a=A.get(c)||{ca:0,u:0}, b=B.get(c)||{ca:0,u:0}; return {c,seg:(b.seg||a.seg),caA:a.ca,caB:b.ca,uA:a.u,uB:b.u,d:b.ca-a.ca}});
+  const tA=L.reduce((s,x)=>s+x.caA,0), tB=L.reduce((s,x)=>s+x.caB,0);
+  const grp=[
+    ['Achètent plus',L.filter(x=>x.caA>0&&x.d>0.5).sort((a,b)=>b.d-a.d)],
+    ['Nouveaux clients',L.filter(x=>!x.caA&&x.caB>0).sort((a,b)=>b.d-a.d)],
+    ['Achètent moins',L.filter(x=>x.caB>0&&x.d<-0.5).sort((a,b)=>a.d-b.d)],
+    ['Ont arrêté',L.filter(x=>x.caA>0&&!x.caB).sort((a,b)=>a.d-b.d)],
+    ['Stables ou gratuits',L.filter(x=>Math.abs(x.d)<=0.5)]];
+  const tot=arr=>arr.reduce((s,x)=>s+x.d,0);
+  let h=`<button class="x" onclick="detail.classList.add('hide')">Fermer</button><h3>${esc(v)}</h3><p class="note">CA ${yA} : ${eur(tA)} → ${yB} : ${eur(tB)} (${fmtD(tB-tA)}, ${fmtP(dpct(tA,tB))})${cut?' · même période'+cut:''}</p>`;
+  h+='<div class="kpis">'+grp.slice(0,4).map(([t,a])=>`<div class="kpi"><div class="v">${a.length}</div><div class="l">${t} · ${fmtD(tot(a))}</div></div>`).join('')+'</div>';
+  for(const [t,a] of grp){ if(!a.length) continue;
+    h+=`<h4>${t} (${a.length})</h4><table><tr><th>Client</th><th>CA ${yA}</th><th>CA ${yB}</th><th>Écart</th><th>Unités ${yA}</th><th>Unités ${yB}</th></tr>`+
+      a.map(x=>`<tr><td>${esc(x.c)} <small class="m">${x.seg=='Restaurant'?'R':'G'}</small></td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${n0(x.uA)}</td><td>${n0(x.uB)}</td></tr>`).join('')+'</table>'; }
+  detail.innerHTML=h; detail.classList.remove('hide');
 }
 
 // ---------- Assolement ----------
