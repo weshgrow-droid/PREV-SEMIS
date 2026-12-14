@@ -146,14 +146,14 @@ small.m{color:var(--mut)}
       </div>
       <div class="kpis" id="eKpis"></div>
       <div class="card"><h3>CA par variété : référence vs comparée</h3><div class="chartbox"><canvas id="cEvo"></canvas></div></div>
-      <div class="card"><h3>Évolution par variété</h3><p class="note">Cliquez une variété pour voir quels clients ont acheté plus, moins, ou ont arrêté. Le tableau suit les filtres du haut (type de client, regroupement, recherche), mais pas l'année ni les mois.</p><div id="tblEvo"></div></div>
+      <div class="card"><h3>Évolution par variété</h3><p class="note">Cliquez une variété pour voir quels clients ont acheté plus, moins, ou ont arrêté. « Manque à gagner » = ce que la surface aurait rapporté en plus si toute la récolte avait été vendue (voir l'onglet Assolement). Le tableau suit les filtres du haut (type de client, regroupement, recherche), mais pas l'année ni les mois.</p><div id="tblEvo"></div></div>
       <div class="card"><h3>Évolution par client</h3><p class="note">Cliquez un client pour ouvrir sa fiche.</p><div id="tblEvoCli"></div></div>
     </section>
 
     <section id="t-asso" class="hide">
       <div class="kpis" id="aKpis"></div>
-      <div class="card"><h3>Rendement de l'assolement 2026 et surfaces 2027</h3>
-        <p class="note"><b>% vendu</b> = part de la récolte possible réellement vendue (colonne « % Rec sur Pot »). <b>CA potentiel</b> = CA vendu ÷ % vendu, c'est ce que la surface aurait rapporté si tout avait été vendu. <b>Invendu</b> = CA potentiel − CA vendu, c'est ce qu'on peut gagner <i>à surface égale</i> en trouvant des clients. <b>Clients en plus</b> = invendu ÷ CA moyen d'un client de la variété (hors 1er client). Les colonnes m² 2026, % vendu, m² 2027 et % vendu visé 2027 se modifient et sont mémorisées.</p>
+      <div class="card"><h3>Rendement de l'assolement 2026 et surfaces 2027</h3><p class="note">Calculé sur la dernière saison chargée, quelle que soit l'année choisie en haut.</p>
+        <p class="note"><b>% vendu</b> = part de la récolte possible réellement vendue (colonne « % Rec sur Pot »). <b>CA potentiel</b> = CA vendu ÷ % vendu, c'est ce que la surface aurait rapporté si tout avait été vendu. <b>Manque à gagner</b> = CA potentiel − CA vendu, c'est ce que la surface 2026 aurait pu rapporter en plus, <i>à surface égale</i>, si toute la récolte avait été vendue. <b>Clients en plus</b> = manque à gagner ÷ CA moyen d'un client de la variété (hors 1er client). Les colonnes m² 2026, % vendu, m² 2027 et % vendu visé 2027 se modifient et sont mémorisées.</p>
         <div class="filters"><button id="aReco">Reprendre les m² 2027 suggérés</button><button id="aReset">Revenir aux valeurs 2026 d'origine</button><button id="aExport">Exporter (CSV)</button></div>
         <div id="tblAsso"></div></div>
       <div class="card"><h3>Comment lire la suggestion</h3><p class="note">
@@ -254,7 +254,7 @@ function addFile(text){
   if(!rs||!rs.length){ alert("Ce fichier ne ressemble pas à l'export des commandes (colonnes « Montant HT » et « Désignation produit » introuvables)."); return }
   const ys=yearsOf(rs), key=ys[0]==ys[ys.length-1]?String(ys[0]):ys[0]+'-'+ys[ys.length-1];
   if(FILES[key] && !confirm(`Un export ${key} est déjà chargé. Le remplacer par ce fichier ?`)) return;
-  FILES[key]=text; lsSet(LS_FILES,JSON.stringify(FILES)); rebuild(+ys[ys.length-1]);
+  FILES[key]=text; lsSet(LS_FILES,JSON.stringify(FILES)); rebuild();
 }
 function rebuild(pick){
   ALL=[]; for(const t of Object.values(FILES)){ const rs=parseRows(t); if(rs) ALL.push(...rs) }
@@ -391,6 +391,8 @@ function rEvo(rs0,gk){
         st:!a.ca&&b.ca?'Nouveau':a.ca&&!b.ca?'Disparu':''} }) };
   const V=cmp(gk), C=cmp('client');
   S.evo={rA,rB,yA,yB,gk,cut};
+  let MAG=new Map(); try{ assoCalc(ALL.filter(r=>r.d.getFullYear()==yB)).L.forEach(x=>{ if(x.m2&&x.ca) MAG.set(x.k,x) }) }catch(e){}
+  V.forEach(x=>{ const a=MAG.get(x.k); x.mag=a?a.inv:0; x.pv=a?a.p:null });
   const cliMap=(rs)=>{const m=new Map(); rs.forEach(r=>{const k=r[gk]+'|'+r.client; m.set(k,(m.get(k)||0)+r.ca)}); return m};
   const mA=cliMap(rA), mB=cliMap(rB);
   V.forEach(x=>{ let up=0,dn=0; const cs=new Set([...mA.keys(),...mB.keys()].filter(k=>k.startsWith(x.k+'|')));
@@ -401,9 +403,9 @@ function rEvo(rs0,gk){
     [`${cA.size} → ${cB.size}`,'Clients'],[`${[...cB].filter(c=>!cA.has(c)).length} / ${[...cA].filter(c=>!cB.has(c)).length}`,'Clients gagnés / perdus']]
     .map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
   sortable('evo',null,V,'caB');
-  const cols=[{t:gk=='cult'?'Culture':'Produit',k:'k',l:1},{t:'CA '+yA,k:'caA'},{t:'CA '+yB,k:'caB'},{t:'Écart €',k:'d'},{t:'Évol. %',k:'dp'},{t:'Unités '+yA,k:'uA'},{t:'Unités '+yB,k:'uB'},{t:'Prix moy. '+yA,k:'pmA'},{t:'Prix moy. '+yB,k:'pmB'},{t:'Clients '+yA,k:'cA'},{t:'Clients '+yB,k:'cB'},{t:'Clients ↑',k:'up'},{t:'Clients ↓',k:'dn'},{t:'',k:'st',l:1}];
-  tblEvo.innerHTML='<table>'+th('evo',cols)+V.map(x=>`<tr class="click" data-evo="${esc(x.k)}"><td>${esc(x.k)}</td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${x.caA||x.caB?fmtP(x.dp):''}</td><td>${n0(x.uA)}</td><td>${n0(x.uB)}</td><td>${x.pmA?x.pmA.toFixed(2)+' €':'–'}</td><td>${x.pmB?x.pmB.toFixed(2)+' €':'–'}</td><td>${x.cA}</td><td>${x.cB}</td><td style="color:var(--g)">${x.up||''}</td><td style="color:var(--warn)">${x.dn||''}</td><td class="l">${x.st?`<span class="pill ${x.st=='Disparu'?'r':''}">${x.st}</span>`:''}</td></tr>`).join('')
-    +`<tr class="grp"><td>Total</td><td>${eur(tA)}</td><td>${eur(tB)}</td><td>${fmtD(tB-tA)}</td><td>${fmtP(dpct(tA,tB))}</td><td colspan="9"></td></tr></table>`;
+  const cols=[{t:gk=='cult'?'Culture':'Produit',k:'k',l:1},{t:'CA '+yA,k:'caA'},{t:'CA '+yB,k:'caB'},{t:'Écart €',k:'d'},{t:'Évol. %',k:'dp'},{t:'Unités '+yA,k:'uA'},{t:'Unités '+yB,k:'uB'},{t:'Prix moy. '+yA,k:'pmA'},{t:'Prix moy. '+yB,k:'pmB'},{t:'Clients '+yA,k:'cA'},{t:'Clients '+yB,k:'cB'},{t:'Clients ↑',k:'up'},{t:'Clients ↓',k:'dn'},{t:'% vendu '+yB,k:'pv'},{t:'Manque à gagner '+yB,k:'mag'},{t:'',k:'st',l:1}];
+  tblEvo.innerHTML='<table>'+th('evo',cols)+V.map(x=>`<tr class="click" data-evo="${esc(x.k)}"><td>${esc(x.k)}</td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${x.caA||x.caB?fmtP(x.dp):''}</td><td>${n0(x.uA)}</td><td>${n0(x.uB)}</td><td>${x.pmA?x.pmA.toFixed(2)+' €':'–'}</td><td>${x.pmB?x.pmB.toFixed(2)+' €':'–'}</td><td>${x.cA}</td><td>${x.cB}</td><td style="color:var(--g)">${x.up||''}</td><td style="color:var(--warn)">${x.dn||''}</td><td>${x.pv!=null?x.pv+' %':''}</td><td style="${x.mag>=500?'color:var(--warn);font-weight:600':''}">${x.mag>=1?eur(x.mag):''}</td><td class="l">${x.st?`<span class="pill ${x.st=='Disparu'?'r':''}">${x.st}</span>`:''}</td></tr>`).join('')
+    +`<tr class="grp"><td>Total</td><td>${eur(tA)}</td><td>${eur(tB)}</td><td>${fmtD(tB-tA)}</td><td>${fmtP(dpct(tA,tB))}</td><td colspan="11"></td></tr></table>`;
   tblEvo.querySelectorAll('tr[data-evo]').forEach(tr=>tr.onclick=()=>detailEvo(tr.dataset.evo));
   sortable('evoc',null,C,'caB');
   const cc=[{t:'Client',k:'k',l:1},{t:'Type',k:'seg',l:1},{t:'CA '+yA,k:'caA'},{t:'CA '+yB,k:'caB'},{t:'Écart €',k:'d'},{t:'Évol. %',k:'dp'},{t:'',k:'st',l:1}];
@@ -431,74 +433,68 @@ function detailEvo(v){
   for(const [t,a] of grp){ if(!a.length) continue;
     h+=`<h4>${t} (${a.length})</h4><table><tr><th>Client</th><th>CA ${yA}</th><th>CA ${yB}</th><th>Écart</th><th>Unités ${yA}</th><th>Unités ${yB}</th></tr>`+
       a.map(x=>`<tr class="click" data-fiche="${esc(x.c)}"><td>${esc(x.c)} <small class="m">${x.seg=='Restaurant'?'R':'G'}</small></td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${n0(x.uA)}</td><td>${n0(x.uB)}</td></tr>`).join('')+'</table>'; }
-  h=h.replace('<h3>','<p class="note">Cliquez un client pour ouvrir sa fiche 2025-2026 et les questions pour 2027.</p><h3>');
+  h=h.replace('<h3>','<p class="note">Cliquez un client pour ouvrir sa fiche d\'entretien 2027.</p><h3>');
   detail.classList.remove('wide'); detail.innerHTML=h; detail.classList.remove('hide');
   detail.querySelectorAll('tr[data-fiche]').forEach(tr=>tr.onclick=()=>openFiche(tr.dataset.fiche,v));
 }
 
-// ---------- Fiche client 2025-2026 + questions 2027 ----------
-const LS_NOTES='wg_stouen_notes';
+// ---------- Fiche client : entretien 2027 ----------
+const LS_NOTES='wg_stouen_notes', LS_INT='wg_stouen_intent';
 function notesGet(){ try{ return JSON.parse(lsGet(LS_NOTES)||'{}') }catch(e){ return {} } }
+function intGet(){ try{ return JSON.parse(lsGet(LS_INT)||'{}') }catch(e){ return {} } }
 function openFiche(client,fromVar){
-  const yA=+eA.value, yB=+eB.value, gk=fGroup.value;
+  const yA=+eA.value, yB=+eB.value, kf=assoKey;
   let rA=ALL.filter(r=>r.client==client&&r.d.getFullYear()==yA), rB=ALL.filter(r=>r.client==client&&r.d.getFullYear()==yB), cut='';
   if(eSame.checked){ const yb=ALL.filter(r=>r.d.getFullYear()==yB); if(yb.length){ const last=new Date(Math.max(...yb.map(r=>r.d))), lm=last.getMonth(), ld=last.getDate();
     rA=rA.filter(r=>r.d.getMonth()<lm||(r.d.getMonth()==lm&&r.d.getDate()<=ld)); cut=` (période comparable, jusqu'au ${last.toLocaleDateString('fr-FR',{day:'numeric',month:'long'})})`; } }
   const any=rB[0]||rA[0]||{}; const seg=any.seg||'', ville=(rB.find(r=>r.ville)||rA.find(r=>r.ville)||{}).ville||'';
-  const agg=(rs)=>{const m=new Map(); rs.forEach(r=>{const g=m.get(r[gk])||{ca:0,u:0,free:0,months:new Set(),fmts:new Set()}; g.ca+=r.ca; g.u+=r.u; if(!r.ca) g.free+=r.u; g.months.add(r.m); if(r.fmt) g.fmts.add(r.fmt); m.set(r[gk],g)}); return m};
+  const agg=(rs)=>{const m=new Map(); rs.forEach(r=>{const k=kf(r); const g=m.get(k)||{ca:0,u:0,free:0,months:new Set(),fmts:new Set()}; g.ca+=r.ca; g.u+=r.u; if(!r.ca) g.free+=r.u; g.months.add(r.m); if(r.fmt) g.fmts.add(r.fmt); m.set(k,g)}); return m};
   const A=agg(rA), B=agg(rB), z={ca:0,u:0,free:0,months:new Set(),fmts:new Set()};
   const pm=x=>x.u-x.free>0?x.ca/(x.u-x.free):0;
-  const V=[...new Set([...A.keys(),...B.keys()])].map(k=>{const a=A.get(k)||z,b=B.get(k)||z; return {k,a,b,d:b.ca-a.ca,dp:dpct(a.ca,b.ca)}}).sort((x,y)=>Math.max(y.a.ca,y.b.ca)-Math.max(x.a.ca,x.b.ca));
+  const V=[...new Set([...A.keys(),...B.keys()])].map(k=>{const a=A.get(k)||z,b=B.get(k)||z; return {k,a,b,d:b.ca-a.ca,dp:dpct(a.ca,b.ca)}}).sort((x,y)=>y.b.ca-x.b.ca||y.a.ca-x.a.ca);
   const tA=rA.reduce((s,r)=>s+r.ca,0), tB=rB.reduce((s,r)=>s+r.ca,0);
   const wk=rs=>new Set(rs.map(r=>r.wk)).size;
-  const mRange=rs=>{ if(!rs.length) return '—'; const ms=rs.map(r=>r.m); return MONTHS[Math.min(...ms)]+' → '+MONTHS[Math.max(...ms)] };
-  // part du client dans chaque variété (année comparée, tous clients)
-  const allB=ALL.filter(r=>r.d.getFullYear()==yB), totV=new Map(); allB.forEach(r=>totV.set(r[gk],(totV.get(r[gk])||0)+r.ca));
-  // disponibilités : variétés avec invendu (onglet Assolement) que le client n'achète pas
-  let dispo=[], sature=new Set();
-  try{ const {L,avgPot}=assoCalc(allB); L.forEach(x=>{ if(x.p>=90&&x.ca) sature.add(x.k); });
-    const bought=new Set(rB.map(r=>assoKey(r)));
-    dispo=L.filter(x=>x.inv>100&&x.p<70&&!bought.has(x.k)&&x.k!='Surface vide').sort((a,b)=>b.potm2-a.potm2).slice(0,4).map(x=>x.k); }catch(e){}
-  // ---- questions ----
-  const Q=[]; const q=(t,why)=>Q.push({t,why});
-  const fmtList=a=>a.length<=1?a.join(''):a.slice(0,-1).join(', ')+' et '+a[a.length-1];
-  if(!rB.length&&rA.length) q(`Vous n'avez pas commandé en ${yB} : qu'est-ce qui a motivé l'arrêt (prix, qualité, logistique, carte, autre fournisseur) ? Que faudrait-il pour reprendre en 2027 ?`,`CA ${yA} : ${eur(tA)}, ${yB} : 0 €`);
-  if(rB.length&&!rA.length) q(`Première saison avec nous en ${yB} : qu'avez-vous apprécié, que faudrait-il améliorer (qualité, régularité, conditionnement, livraison) ?`,`Nouveau client ${yB} : ${eur(tB)}`);
-  for(const x of V){
-    const share=totV.get(x.k)?x.b.ca/totV.get(x.k):0;
-    if(x.a.ca>0&&!x.b.ca) q(`${x.k} : vous n'en avez plus pris en ${yB}. Pourquoi (demande de vos clients, prix, qualité, format) ? En reprendriez-vous en 2027, et à quel moment ?`,`${eur(x.a.ca)} en ${yA}, 0 € en ${yB}`);
-    else if(!x.a.ca&&x.b.ca>0&&rA.length) q(`${x.k} : nouveau en ${yB}. Quel volume par semaine prévoir pour 2027, et de quelle semaine à quelle semaine ?`,`${eur(x.b.ca)} · ${n0(x.b.u)} unités en ${yB}`);
-    else if(x.dp!=null&&x.dp<=-0.3&&x.a.ca>=50) q(`${x.k} : vos achats ont baissé de ${Math.round(-x.dp*100)} %. Qu'est-ce qui a changé ? Quel volume pouvons-nous prévoir pour 2027 ?`,`${eur(x.a.ca)} → ${eur(x.b.ca)}`);
-    else if(x.dp!=null&&x.dp>=0.3&&x.b.ca>=50) q(`${x.k} : vos achats ont augmenté de ${Math.round(x.dp*100)} %. La demande va-t-elle encore monter en 2027 ? Pouvez-vous vous engager sur un volume par semaine ?`,`${eur(x.a.ca)} → ${eur(x.b.ca)}`);
-    if(x.b.ca>0&&sature.has(x.k)) q(`${x.k} : toute notre production a été vendue en ${yB}. Combien voulez-vous réserver par semaine pour 2027 ?`,`Variété vendue à 90 % ou plus de la récolte`);
-    if(share>=0.5&&x.b.ca>=200) q(`${x.k} : vous achetez ${Math.round(share*100)} % de notre production. Peut-on caler ensemble un planning de volumes 2027 (semaine par semaine) avant nos semis ?`,`Client principal de la variété`);
-  }
-  if(rB.length){ const ms=rB.map(r=>r.m); q(`Saison ${yB} : vos commandes vont de ${MONTHS[Math.min(...ms)]} à ${MONTHS[Math.max(...ms)]}. Voulez-vous démarrer plus tôt ou finir plus tard en 2027 ?`,`${wk(rB)} semaines de commande en ${yB}`); }
-  if(dispo.length) q(`Nous aurons de la disponibilité sur ${fmtList(dispo)} : seriez-vous intéressé ? Voulez-vous des échantillons ?`,`Variétés avec récolte invendue en ${yB}, que ce client n'achète pas`);
-  q(`Avez-vous des demandes de variétés ou de formats (bouquet, boîte, vrac) que nous ne proposons pas aujourd'hui ?`,`Pour l'assolement 2027`);
-  q(`Tarifs 2027 : nous prévoyons une révision des prix. Quel est votre retour, et sur quelles variétés êtes-vous le plus sensible au prix ?`,`Prix moyens ${yB} dans le tableau ci-dessus`);
-  q(`Organisation : fréquence de commande, jours de livraison et délais vous conviennent-ils ?`,``);
-  const notes=notesGet()[client]||'';
-  // ---- rendu ----
-  const months=[...Array(12).keys()].filter(i=>rA.some(r=>r.m==i)||rB.some(r=>r.m==i));
-  const mA=months.map(i=>rA.filter(r=>r.m==i).reduce((s,r)=>s+r.ca,0)), mB=months.map(i=>rB.filter(r=>r.m==i).reduce((s,r)=>s+r.ca,0));
+  const allB=ALL.filter(r=>r.d.getFullYear()==yB);
+  const totV=new Map(), priceV=new Map(); allB.forEach(r=>{const k=kf(r); totV.set(k,(totV.get(k)||0)+r.ca); const p=priceV.get(k)||{ca:0,u:0}; if(r.ca){p.ca+=r.ca;p.u+=r.u} priceV.set(k,p)});
+  let ASSO=new Map(); try{ assoCalc(allB).L.forEach(x=>{ if(x.m2&&x.ca&&x.k!='Surface vide') ASSO.set(x.k,x) }) }catch(e){}
+  const I=intGet()[client]||{}, notes=notesGet()[client]||'';
+  const mm=set=>{const m=[...set].sort((a,b)=>a-b); return m.length?MONTHS[m[0]]+(m.length>1?' → '+MONTHS[m[m.length-1]]:''):'–'};
+  const radio=(k,v,l)=>`<label style="white-space:nowrap"><input type="radio" name="i_${esc(k)}" data-ik="${esc(k)}" value="${v}" ${I[k]?.c==v?'checked':''}> ${l}</label>`;
+  // 1. Achats et intention 2027
+  const bought=V.filter(x=>x.b.ca>0||x.a.ca>0);
+  let h1=`<table><tr><th>Variété</th><th>CA ${yA}</th><th>CA ${yB}</th><th>Unités ${yB}</th><th>Prix moy. ${yB}</th><th class="l">Mois ${yB}</th><th>Part de notre production</th><th class="l">Intention 2027</th><th class="l">Volume souhaité / semaine</th></tr>`+
+    bought.map(x=>{const sh=totV.get(x.k)?x.b.ca/totV.get(x.k):0;
+      return `<tr><td>${esc(x.k)}</td><td>${eur(x.a.ca)}</td><td><b>${eur(x.b.ca)}</b></td><td>${n0(x.b.u)}</td><td>${pm(x.b)?pm(x.b).toFixed(2)+' €':'–'}</td><td class="l">${mm(x.b.months)}</td><td>${x.b.ca?pct(sh):''}</td>
+      <td class="l">${radio(x.k,'-','Baisser')} ${radio(x.k,'=','Maintenir')} ${radio(x.k,'+','Augmenter')}</td><td class="l"><input data-iv="${esc(x.k)}" value="${esc(I[x.k]?.v||'')}" placeholder="ex. 20 bouquets" style="width:130px"></td></tr>`}).join('')+
+    `<tr class="grp"><td>Total</td><td>${eur(tA)}</td><td>${eur(tB)}</td><td>${n0(rB.reduce((s,r)=>s+r.u,0))}</td><td colspan="5"></td></tr></table>`;
+  // 2. Pourquoi ça a changé
+  const ch=V.filter(x=>(x.a.ca>0||x.b.ca>0)&&Math.abs(x.d)>=Math.max(30,0.2*Math.max(x.a.ca,x.b.ca))).sort((a,b)=>a.d-b.d);
+  const why=x=>!x.b.ca?`Vous avez arrêté ${x.k} en ${yB} (${eur(x.a.ca)} en ${yA}). Pourquoi ? Souhaitez-vous en reprendre en 2027 ?`
+    : !x.a.ca?`Vous avez commencé ${x.k} en ${yB} (${eur(x.b.ca)}). Qu'est-ce qui vous a décidé ? Comment se vend-il chez vos clients ?`
+    : x.d<0?`${x.k} : baisse de ${eur(-x.d)} (${fmtP(x.dp).replace(/<[^>]+>/g,'')}). Pourquoi avez-vous moins acheté (demande de vos clients, prix, qualité, régularité, format, autre fournisseur) ?`
+    : `${x.k} : hausse de ${eur(x.d)} (${fmtP(x.dp).replace(/<[^>]+>/g,'')}). Qu'est-ce qui a porté cette hausse ? Est-ce que ça va continuer en 2027 ?`;
+  const h2=ch.length&&rA.length?`<ul class="qs">${ch.map(x=>`<li>${esc(why(x))}<small>${yA} : ${eur(x.a.ca)} · ${yB} : ${eur(x.b.ca)}</small></li>`).join('')}</ul>`
+    : `<p class="note">${rA.length?'Pas de variation importante entre '+yA+' et '+yB+'.':'Nouveau client en '+yB+' : pas de comparaison possible. Lui demander comment s\'est passée cette première saison.'}</p>`;
+  // 3. Variétés à pousser (manque à gagner)
+  const P=[...ASSO.values()].filter(x=>x.inv>=100).sort((a,b)=>b.inv-a.inv).map(x=>{const pr=priceV.get(x.k); const p=pr&&pr.u?pr.ca/pr.u:0; return {...x,price:p,uDispo:p?x.inv/p:0,buys:(B.get(x.k)?.ca||0)>0}});
+  const h3=P.length?`<table><tr><th>Variété</th><th>% de la récolte vendue ${yB}</th><th>Manque à gagner ${yB}</th><th>≈ Unités disponibles / saison</th><th>Prix moy. ${yB}</th><th class="l">Ce client</th><th class="l">À proposer</th></tr>`+
+    P.map(x=>`<tr><td>${esc(x.k)}</td><td>${x.p} %</td><td style="color:var(--warn);font-weight:600">${eur(x.inv)}</td><td>${x.uDispo?n0(x.uDispo):''}</td><td>${x.price?x.price.toFixed(2)+' €':''}</td><td class="l">${x.buys?'achète déjà ('+eur(B.get(x.k).ca)+')':'n\'achète pas'}</td><td class="l">${x.buys?'Augmenter les volumes ?':'Échantillon / essai ?'}</td></tr>`).join('')+'</table>'
+    :'<p class="note">Renseignez l\'onglet Assolement pour voir les variétés disponibles.</p>';
   let h=`<div class="noprint" style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px">${fromVar?`<button id="fBack">← ${esc(fromVar)}</button>`:''}<button class="pri" id="fPrint">Imprimer / PDF</button><button onclick="detail.classList.add('hide')">Fermer</button></div>
-  <div class="fiche"><div class="hd"><div><h2 style="margin:0">${esc(client)}</h2><div class="note">${seg}${ville?' · '+esc(ville):''} · Fiche activité ${yA}-${yB}${cut} · Wesh Grow, ferme de Saint-Ouen</div></div>
+  <div class="fiche"><div class="hd"><div><h2 style="margin:0">${esc(client)}</h2><div class="note">${seg}${ville?' · '+esc(ville):''} · Entretien préparation 2027 · Wesh Grow, ferme de Saint-Ouen${cut}</div></div>
   <div class="note">Éditée le ${new Date().toLocaleDateString('fr-FR')}</div></div>
-  <div class="kpis" style="margin-top:12px">${[[eur(tA),'CA '+yA],[eur(tB),'CA '+yB],[fmtD(tB-tA),'Écart'],[rA.length&&rB.length?fmtP(dpct(tA,tB)):'–','Évolution'],[`${A.size} → ${B.size}`,gk=='cult'?'Cultures achetées':'Produits achetés'],[`${wk(rA)} → ${wk(rB)}`,'Semaines de commande']].map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
-  <h4>Activité par variété</h4>
-  <table><tr><th>Variété</th><th>CA ${yA}</th><th>CA ${yB}</th><th>Écart</th><th>Évol.</th><th>Unités ${yA}</th><th>Unités ${yB}</th><th>Prix moy. ${yA}</th><th>Prix moy. ${yB}</th><th class="l">Mois ${yB}</th><th>Part de la variété ${yB}</th></tr>
-  ${V.map(x=>{const share=totV.get(x.k)?x.b.ca/totV.get(x.k):0; const mb=[...x.b.months].sort((a,b)=>a-b);
-    return `<tr><td>${esc(x.k)}</td><td>${eur(x.a.ca)}</td><td>${eur(x.b.ca)}</td><td>${fmtD(x.d)}</td><td>${x.a.ca&&x.b.ca?fmtP(x.dp):(!x.a.ca?'nouveau':'arrêt')}</td><td>${n0(x.a.u)}</td><td>${n0(x.b.u)}</td><td>${pm(x.a)?pm(x.a).toFixed(2)+' €':'–'}</td><td>${pm(x.b)?pm(x.b).toFixed(2)+' €':'–'}</td><td class="l">${mb.length?MONTHS[mb[0]]+(mb.length>1?' → '+MONTHS[mb[mb.length-1]]:''):'–'}</td><td>${x.b.ca?pct(share):''}</td></tr>`}).join('')}
-  <tr class="grp"><td>Total</td><td>${eur(tA)}</td><td>${eur(tB)}</td><td>${fmtD(tB-tA)}</td><td>${rA.length&&rB.length?fmtP(dpct(tA,tB)):''}</td><td>${n0(rA.reduce((s,r)=>s+r.u,0))}</td><td>${n0(rB.reduce((s,r)=>s+r.u,0))}</td><td colspan="4"></td></tr></table>
-  <h4>CA par mois</h4>
-  <table><tr><th></th>${months.map(i=>`<th>${MONTHS[i]}</th>`).join('')}</tr><tr><td>${yA}</td>${mA.map(v=>`<td>${v?n0(v):''}</td>`).join('')}</tr><tr><td>${yB}</td>${mB.map(v=>`<td>${v?n0(v):''}</td>`).join('')}</tr></table>
-  <h4>Questions à poser pour 2027</h4>
-  <ul class="qs">${Q.map(x=>`<li>${esc(x.t)}${x.why?`<small>${esc(x.why)}</small>`:''}</li>`).join('')}</ul>
-  <h4>Notes et réponses du client</h4>
-  <div class="notes" contenteditable="true" id="fNotes" data-placeholder="Notez ici les réponses…">${esc(notes)}</div>
-  <p class="note noprint">Les notes sont gardées sur cet ordinateur.</p></div>`;
+  <div class="kpis" style="margin-top:12px">${[[eur(tA),'CA '+yA],[eur(tB),'CA '+yB],[fmtD(tB-tA),'Écart'],[rA.length&&rB.length?fmtP(dpct(tA,tB)):'–','Évolution'],[`${A.size} → ${B.size}`,'Variétés achetées'],[`${wk(rA)} → ${wk(rB)}`,'Semaines de commande']].map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
+  <h4>1. Vos achats ${yB} : pour 2027, vous baissez, maintenez ou augmentez ?</h4>${h1}
+  <h4>2. Pourquoi vos achats ont changé entre ${yA} et ${yB}</h4>${h2}
+  <h4>3. Variétés que nous pouvons vous fournir en plus en 2027</h4><p class="note">Variétés dont une partie de la récolte ${yB} n'a pas été vendue : nous pouvons en fournir davantage sans changer nos surfaces.</p>${h3}
+  <h4>4. Nouvelles variétés</h4><ul class="qs"><li>Avez-vous besoin de variétés ou de formats (bouquet, boîte, vrac) que nous ne proposons pas aujourd'hui ? Lesquelles, à quelle période et en quel volume ?</li></ul>
+  <h4>Notes et réponses</h4>
+  <div class="notes" contenteditable="true" id="fNotes">${esc(notes)}</div>
+  <p class="note noprint">Les intentions, volumes et notes sont gardés sur cet ordinateur.</p></div>`;
   detail.classList.add('wide'); detail.innerHTML=h; detail.classList.remove('hide'); detail.scrollTop=0;
+  const saveI=(k,f,v)=>{ const G=intGet(); const c=G[client]||(G[client]={}); (c[k]||(c[k]={}))[f]=v; lsSet(LS_INT,JSON.stringify(G)) };
+  detail.querySelectorAll('input[data-ik]').forEach(i=>i.onchange=()=>saveI(i.dataset.ik,'c',i.value));
+  detail.querySelectorAll('input[data-iv]').forEach(i=>{ i.oninput=()=>{ saveI(i.dataset.iv,'v',i.value); i.setAttribute('value',i.value) } });
   fNotes.oninput=()=>{ const N=notesGet(); N[client]=fNotes.innerText; lsSet(LS_NOTES,JSON.stringify(N)) };
   fPrint.onclick=()=>{ document.body.classList.add('pf'); const t=document.title; document.title='Fiche '+client+' '+yA+'-'+yB; window.print(); document.title=t; document.body.classList.remove('pf') };
   if(fromVar) fBack.onclick=()=>detailEvo(fromVar);
@@ -538,27 +534,28 @@ function assoCalc(rs){
   return {L,avgPot,st};
 }
 function rAsso(rs){
+  const yL=Math.max(...yearsOf(ALL)); rs=rowsY(yL);
   const {L,avgPot}=assoCalc(rs);
   const T=k=>L.reduce((s,x)=>s+(x[k]||0),0);
   const m2=T('m2'), m27=T('M27');
-  aKpis.innerHTML=[[n0(m2)+' m²','Surface 2026'],[eur(T('ca')),'CA vendu 2026'],[eur(T('pot')),'CA potentiel si tout vendu'],[eur(T('inv')),'Invendu à surface égale'],[n0(avgPot)+' €/m²','CA potentiel moyen / m²'],[n0(m27)+' m²','Surface 2027'+(m27!=m2?` (${m27>m2?'+':''}${n0(m27-m2)})`:'')],[eur(T('ca27')),'CA 2027 estimé']]
+  aKpis.innerHTML=[[n0(m2)+' m²','Surface 2026'],[eur(T('ca')),'CA vendu 2026'],[eur(T('pot')),'CA potentiel si tout vendu'],[eur(T('inv')),'Manque à gagner total (à surface égale)'],[n0(avgPot)+' €/m²','CA potentiel moyen / m²'],[n0(m27)+' m²','Surface 2027'+(m27!=m2?` (${m27>m2?'+':''}${n0(m27-m2)})`:'')],[eur(T('ca27')),'CA 2027 estimé']]
     .map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
   const cls={'Augmenter':'','Maintenir':'','Maintenir + vendre':'','Réduire':'r','Arrêter':'r','Surface à renseigner':'r','—':''};
   const inp=(k,f,v,w=64)=>`<input type="number" step="${f.includes('p')?5:5}" data-k="${esc(k)}" data-f="${f}" value="${v??''}" style="width:${w}px;text-align:right">`;
-  let h='<table><tr><th>Variété</th><th>m² 2026</th><th>% vendu</th><th>CA vendu</th><th>CA / m²</th><th>CA potentiel</th><th>Potentiel / m²</th><th>Invendu</th><th>Clients</th><th>Dépendance</th><th>Clients en plus*</th><th class="l">Suggestion</th><th>m² suggérés</th><th>m² 2027</th><th>% visé 2027</th><th>CA 2027</th></tr>';
+  let h='<table><tr><th>Variété</th><th>m² 2026</th><th>% vendu</th><th>CA vendu</th><th>CA / m²</th><th>CA potentiel</th><th>Potentiel / m²</th><th>Manque à gagner</th><th>% non vendu</th><th>Clients</th><th>Dépendance</th><th>Clients en plus*</th><th class="l">Suggestion</th><th>m² suggérés</th><th>m² 2027</th><th>% visé 2027</th><th>CA 2027</th></tr>';
   for(const x of L){ const sv=x.k=='Surface vide';
-    h+=`<tr><td>${esc(x.k)}</td><td>${inp(x.k,'m2',x.m2)}</td><td>${sv?'':inp(x.k,'p',x.p,68)}</td><td>${sv?'':eur(x.ca)}</td><td>${sv||!x.m2?'':n0(x.cam2)+' €'}</td><td>${sv?'':eur(x.pot)}</td><td style="${x.potm2>=avgPot?'color:var(--g);font-weight:600':''}">${sv||!x.m2?'':n0(x.potm2)+' €'}</td><td>${sv||x.inv<1?'':eur(x.inv)}</td><td>${sv?'':x.nc}</td><td class="${x.dep>.6?'dep':''}">${sv||!x.ca?'':pct(x.dep)}</td><td>${x.addCli>=.5?n0(Math.ceil(x.addCli)):''}${x.addCli>=.5?` <small class="m">à ${n0(x.avgCli)} €</small>`:''}</td><td class="l">${sv?'':`<span class="pill ${cls[x.reco]}">${x.reco}</span>`}</td><td>${sv?'':n0(x.sug)}</td><td>${inp(x.k,'m27',x.m27)}</td><td>${sv?'':inp(x.k,'p27',x.p27,68)}</td><td>${sv?'':eur(x.ca27)}</td></tr>`; }
-  h+=`<tr class="grp"><td>Total</td><td>${n0(m2)}</td><td>${pct(T('ca')/(T('pot')||1))}</td><td>${eur(T('ca'))}</td><td>${n0(T('ca')/(m2||1))} €</td><td>${eur(T('pot'))}</td><td>${n0(avgPot)} €</td><td>${eur(T('inv'))}</td><td></td><td></td><td></td><td></td><td>${n0(L.filter(x=>x.k!='Surface vide').reduce((s,x)=>s+x.sug,0))}</td><td>${n0(m27)}</td><td></td><td>${eur(T('ca27'))}</td></tr></table>`;
-  h+='<p class="note">* Nombre de clients à trouver pour vendre l\'invendu, au CA moyen 2026 d\'un client de cette variété hors premier client (montant indiqué). Les m² 2027 et % visés vides reprennent les valeurs 2026. CA 2027 = potentiel/m² × m² 2027 × % visé, à prix 2026.</p>';
+    h+=`<tr><td>${esc(x.k)}</td><td>${inp(x.k,'m2',x.m2)}</td><td>${sv?'':inp(x.k,'p',x.p,68)}</td><td>${sv?'':eur(x.ca)}</td><td>${sv||!x.m2?'':n0(x.cam2)+' €'}</td><td>${sv?'':eur(x.pot)}</td><td style="${x.potm2>=avgPot?'color:var(--g);font-weight:600':''}">${sv||!x.m2?'':n0(x.potm2)+' €'}</td><td style="${x.inv>=500?'color:var(--warn);font-weight:600':''}">${sv||x.inv<1?'':eur(x.inv)}</td><td>${sv||!x.m2||!x.ca?'':(100-x.p)+' %'}</td><td>${sv?'':x.nc}</td><td class="${x.dep>.6?'dep':''}">${sv||!x.ca?'':pct(x.dep)}</td><td>${x.addCli>=.5?n0(Math.ceil(x.addCli)):''}${x.addCli>=.5?` <small class="m">à ${n0(x.avgCli)} €</small>`:''}</td><td class="l">${sv?'':`<span class="pill ${cls[x.reco]}">${x.reco}</span>`}</td><td>${sv?'':n0(x.sug)}</td><td>${inp(x.k,'m27',x.m27)}</td><td>${sv?'':inp(x.k,'p27',x.p27,68)}</td><td>${sv?'':eur(x.ca27)}</td></tr>`; }
+  h+=`<tr class="grp"><td>Total</td><td>${n0(m2)}</td><td>${pct(T('ca')/(T('pot')||1))}</td><td>${eur(T('ca'))}</td><td>${n0(T('ca')/(m2||1))} €</td><td>${eur(T('pot'))}</td><td>${n0(avgPot)} €</td><td>${eur(T('inv'))}</td><td>${pct(1-T('ca')/(T('pot')||1))}</td><td></td><td></td><td></td><td></td><td>${n0(L.filter(x=>x.k!='Surface vide').reduce((s,x)=>s+x.sug,0))}</td><td>${n0(m27)}</td><td></td><td>${eur(T('ca27'))}</td></tr></table>`;
+  h+='<p class="note">* Nombre de clients à trouver pour vendre le manque à gagner, au CA moyen 2026 d\'un client de cette variété hors premier client (montant indiqué). Les m² 2027 et % visés vides reprennent les valeurs 2026. CA 2027 = potentiel/m² × m² 2027 × % visé, à prix 2026.</p>';
   tblAsso.innerHTML=h;
   tblAsso.querySelectorAll('input[data-k]').forEach(i=>i.onchange=()=>{const st=assoState(); const a=st[i.dataset.k]||(st[i.dataset.k]={m2:0,p:0}); const v=i.value===''?null:+i.value; a[i.dataset.f]=(i.dataset.f=='m2'||i.dataset.f=='p')?(v??0):v; assoSave(st); render()});
   S.asso=L;
 }
 aReco.onclick=()=>{ const st=assoState(); (S.asso||[]).forEach(x=>{ if(st[x.k]&&x.k!='Surface vide') st[x.k].m27=x.sug }); const used=(S.asso||[]).filter(x=>x.k!='Surface vide').reduce((s,x)=>s+x.sug,0), tot=(S.asso||[]).reduce((s,x)=>s+x.m2,0); if(st['Surface vide']) st['Surface vide'].m27=Math.max(0,tot-used); assoSave(st); render() };
 aReset.onclick=()=>{ if(confirm("Revenir aux surfaces et % de 2026 d'origine ?")){ lsDel(LS_ASSO); render() } };
-aExport.onclick=()=>{ const L=S.asso||[]; const lines=[['Variete','m2 2026','% vendu','CA vendu','CA/m2','CA potentiel','Potentiel/m2','Invendu','Nb clients','Clients en plus','Suggestion','m2 suggeres','m2 2027','% vise 2027','CA 2027'].join(';')];
+aExport.onclick=()=>{ const L=S.asso||[]; const lines=[['Variete','m2 2026','% vendu','CA vendu','CA/m2','CA potentiel','Potentiel/m2','Manque a gagner','% non vendu','Nb clients','Clients en plus','Suggestion','m2 suggeres','m2 2027','% vise 2027','CA 2027'].join(';')];
   const f=v=>(Math.round(v*100)/100).toString().replace('.',',');
-  L.forEach(x=>lines.push([x.k,x.m2,x.p,f(x.ca),f(x.cam2),f(x.pot),f(x.potm2),f(x.inv),x.nc,Math.ceil(x.addCli||0),x.reco,x.sug,x.M27,x.P27,f(x.ca27)].join(';')));
+  L.forEach(x=>lines.push([x.k,x.m2,x.p,f(x.ca),f(x.cam2),f(x.pot),f(x.potm2),f(x.inv),x.ca&&x.m2?100-x.p:'',x.nc,Math.ceil(x.addCli||0),x.reco,x.sug,x.M27,x.P27,f(x.ca27)].join(';')));
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\n')],{type:'text/csv'})); a.download='assolement_2027_st_ouen.csv'; a.click(); };
 
 function planState(){ try{ return JSON.parse(lsGet(LS_PLAN)||'{}') }catch(e){ return {} } }
