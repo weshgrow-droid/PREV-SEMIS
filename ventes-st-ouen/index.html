@@ -56,6 +56,23 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f7faf4}
 #detail{position:fixed;right:0;top:0;bottom:0;width:min(560px,100%);background:#fff;box-shadow:-8px 0 30px rgba(0,0,0,.15);padding:18px;overflow:auto;z-index:20}
 #detail .x{float:right}
 small.m{color:var(--mut)}
+#detail.wide{width:min(1080px,100%)}
+.fiche table{font-size:12px}.fiche th,.fiche td{padding:5px 6px}.fiche th:first-child,.fiche td:first-child{position:static}
+.fiche h4{margin:18px 0 6px;font-size:14px;color:var(--g)}
+.fiche .qs{margin:0;padding-left:0;list-style:none}
+.fiche .qs li{padding:6px 0 6px 24px;border-bottom:1px solid var(--line);position:relative}
+.fiche .qs li:before{content:'☐';position:absolute;left:2px;color:var(--g)}
+.fiche .qs li small{display:block;color:var(--mut)}
+.fiche .notes{min-height:110px;border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap}
+.fiche .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+@media print{
+  body.pf>*:not(#detail){display:none!important}
+  body.pf{background:#fff}
+  body.pf #detail{position:static;width:100%;box-shadow:none;padding:0;overflow:visible}
+  body.pf .noprint{display:none!important}
+  body.pf th{position:static}
+  .fiche table{font-size:11px} .fiche h4{break-after:avoid} .fiche tr{break-inside:avoid}
+}
 </style>
 </head>
 <body>
@@ -130,7 +147,7 @@ small.m{color:var(--mut)}
       <div class="kpis" id="eKpis"></div>
       <div class="card"><h3>CA par variété : référence vs comparée</h3><div class="chartbox"><canvas id="cEvo"></canvas></div></div>
       <div class="card"><h3>Évolution par variété</h3><p class="note">Cliquez une variété pour voir quels clients ont acheté plus, moins, ou ont arrêté. Le tableau suit les filtres du haut (type de client, regroupement, recherche), mais pas l'année ni les mois.</p><div id="tblEvo"></div></div>
-      <div class="card"><h3>Évolution par client</h3><div id="tblEvoCli"></div></div>
+      <div class="card"><h3>Évolution par client</h3><p class="note">Cliquez un client pour ouvrir sa fiche.</p><div id="tblEvoCli"></div></div>
     </section>
 
     <section id="t-asso" class="hide">
@@ -227,7 +244,7 @@ function parseRows(text){
     const [dd,mm,yy]=(r['Date de livraison']||'').split('/'); const d=new Date(+yy,+mm-1,+dd);
     const v=variety(r['Désignation produit']||'');
     const fmt=(r['Désignation produit']||'').split(' - ')[1]||'';
-    return { d, ym:yy+'-'+mm, m:+mm-1, wk:isoWeek(d), client:(r['Client']||'').trim(), seg:segment(r),
+    return { d, ym:yy+'-'+mm, m:+mm-1, wk:isoWeek(d), client:(r['Client']||'').trim(), ville:(r['Ville']||'').trim(), seg:segment(r),
       var:v, cult:culture(v), fmt:fmt.trim(), ca:num(r['Montant HT']), u:num(r['Unités livrées']), unitPrix:r['Unité Prix']||'U' };
   }).filter(r=>r.u>0 && !isNaN(r.d));
 }
@@ -390,7 +407,8 @@ function rEvo(rs0,gk){
   tblEvo.querySelectorAll('tr[data-evo]').forEach(tr=>tr.onclick=()=>detailEvo(tr.dataset.evo));
   sortable('evoc',null,C,'caB');
   const cc=[{t:'Client',k:'k',l:1},{t:'Type',k:'seg',l:1},{t:'CA '+yA,k:'caA'},{t:'CA '+yB,k:'caB'},{t:'Écart €',k:'d'},{t:'Évol. %',k:'dp'},{t:'',k:'st',l:1}];
-  tblEvoCli.innerHTML='<table>'+th('evoc',cc)+C.map(x=>`<tr><td>${esc(x.k)}</td><td class="l"><span class="pill ${x.seg=='Restaurant'?'r':''}">${x.seg}</span></td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${x.caA||x.caB?fmtP(x.dp):''}</td><td class="l">${x.st?`<span class="pill ${x.st=='Disparu'?'r':''}">${x.st}</span>`:''}</td></tr>`).join('')+'</table>';
+  tblEvoCli.innerHTML='<table>'+th('evoc',cc)+C.map(x=>`<tr class="click" data-fiche="${esc(x.k)}"><td>${esc(x.k)}</td><td class="l"><span class="pill ${x.seg=='Restaurant'?'r':''}">${x.seg}</span></td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${x.caA||x.caB?fmtP(x.dp):''}</td><td class="l">${x.st?`<span class="pill ${x.st=='Disparu'?'r':''}">${x.st}</span>`:''}</td></tr>`).join('')+'</table>';
+  tblEvoCli.querySelectorAll('tr[data-fiche]').forEach(tr=>tr.onclick=()=>openFiche(tr.dataset.fiche));
   const top=[...V].sort((a,b)=>Math.max(b.caA,b.caB)-Math.max(a.caA,a.caB)).slice(0,15);
   chart('cEvo',{type:'bar',data:{labels:top.map(x=>x.k),datasets:[{label:String(yA),data:top.map(x=>x.caA),backgroundColor:'#c9d9bf'},{label:String(yB),data:top.map(x=>x.caB),backgroundColor:'#2f6b3a'}]},options:{maintainAspectRatio:false,scales:{y:{ticks:{callback:v=>n0(v)}},x:{ticks:{autoSkip:false}}}}});
 }
@@ -412,8 +430,78 @@ function detailEvo(v){
   h+='<div class="kpis">'+grp.slice(0,4).map(([t,a])=>`<div class="kpi"><div class="v">${a.length}</div><div class="l">${t} · ${fmtD(tot(a))}</div></div>`).join('')+'</div>';
   for(const [t,a] of grp){ if(!a.length) continue;
     h+=`<h4>${t} (${a.length})</h4><table><tr><th>Client</th><th>CA ${yA}</th><th>CA ${yB}</th><th>Écart</th><th>Unités ${yA}</th><th>Unités ${yB}</th></tr>`+
-      a.map(x=>`<tr><td>${esc(x.c)} <small class="m">${x.seg=='Restaurant'?'R':'G'}</small></td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${n0(x.uA)}</td><td>${n0(x.uB)}</td></tr>`).join('')+'</table>'; }
-  detail.innerHTML=h; detail.classList.remove('hide');
+      a.map(x=>`<tr class="click" data-fiche="${esc(x.c)}"><td>${esc(x.c)} <small class="m">${x.seg=='Restaurant'?'R':'G'}</small></td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${n0(x.uA)}</td><td>${n0(x.uB)}</td></tr>`).join('')+'</table>'; }
+  h=h.replace('<h3>','<p class="note">Cliquez un client pour ouvrir sa fiche 2025-2026 et les questions pour 2027.</p><h3>');
+  detail.classList.remove('wide'); detail.innerHTML=h; detail.classList.remove('hide');
+  detail.querySelectorAll('tr[data-fiche]').forEach(tr=>tr.onclick=()=>openFiche(tr.dataset.fiche,v));
+}
+
+// ---------- Fiche client 2025-2026 + questions 2027 ----------
+const LS_NOTES='wg_stouen_notes';
+function notesGet(){ try{ return JSON.parse(lsGet(LS_NOTES)||'{}') }catch(e){ return {} } }
+function openFiche(client,fromVar){
+  const yA=+eA.value, yB=+eB.value, gk=fGroup.value;
+  let rA=ALL.filter(r=>r.client==client&&r.d.getFullYear()==yA), rB=ALL.filter(r=>r.client==client&&r.d.getFullYear()==yB), cut='';
+  if(eSame.checked){ const yb=ALL.filter(r=>r.d.getFullYear()==yB); if(yb.length){ const last=new Date(Math.max(...yb.map(r=>r.d))), lm=last.getMonth(), ld=last.getDate();
+    rA=rA.filter(r=>r.d.getMonth()<lm||(r.d.getMonth()==lm&&r.d.getDate()<=ld)); cut=` (période comparable, jusqu'au ${last.toLocaleDateString('fr-FR',{day:'numeric',month:'long'})})`; } }
+  const any=rB[0]||rA[0]||{}; const seg=any.seg||'', ville=(rB.find(r=>r.ville)||rA.find(r=>r.ville)||{}).ville||'';
+  const agg=(rs)=>{const m=new Map(); rs.forEach(r=>{const g=m.get(r[gk])||{ca:0,u:0,free:0,months:new Set(),fmts:new Set()}; g.ca+=r.ca; g.u+=r.u; if(!r.ca) g.free+=r.u; g.months.add(r.m); if(r.fmt) g.fmts.add(r.fmt); m.set(r[gk],g)}); return m};
+  const A=agg(rA), B=agg(rB), z={ca:0,u:0,free:0,months:new Set(),fmts:new Set()};
+  const pm=x=>x.u-x.free>0?x.ca/(x.u-x.free):0;
+  const V=[...new Set([...A.keys(),...B.keys()])].map(k=>{const a=A.get(k)||z,b=B.get(k)||z; return {k,a,b,d:b.ca-a.ca,dp:dpct(a.ca,b.ca)}}).sort((x,y)=>Math.max(y.a.ca,y.b.ca)-Math.max(x.a.ca,x.b.ca));
+  const tA=rA.reduce((s,r)=>s+r.ca,0), tB=rB.reduce((s,r)=>s+r.ca,0);
+  const wk=rs=>new Set(rs.map(r=>r.wk)).size;
+  const mRange=rs=>{ if(!rs.length) return '—'; const ms=rs.map(r=>r.m); return MONTHS[Math.min(...ms)]+' → '+MONTHS[Math.max(...ms)] };
+  // part du client dans chaque variété (année comparée, tous clients)
+  const allB=ALL.filter(r=>r.d.getFullYear()==yB), totV=new Map(); allB.forEach(r=>totV.set(r[gk],(totV.get(r[gk])||0)+r.ca));
+  // disponibilités : variétés avec invendu (onglet Assolement) que le client n'achète pas
+  let dispo=[], sature=new Set();
+  try{ const {L,avgPot}=assoCalc(allB); L.forEach(x=>{ if(x.p>=90&&x.ca) sature.add(x.k); });
+    const bought=new Set(rB.map(r=>assoKey(r)));
+    dispo=L.filter(x=>x.inv>100&&x.p<70&&!bought.has(x.k)&&x.k!='Surface vide').sort((a,b)=>b.potm2-a.potm2).slice(0,4).map(x=>x.k); }catch(e){}
+  // ---- questions ----
+  const Q=[]; const q=(t,why)=>Q.push({t,why});
+  const fmtList=a=>a.length<=1?a.join(''):a.slice(0,-1).join(', ')+' et '+a[a.length-1];
+  if(!rB.length&&rA.length) q(`Vous n'avez pas commandé en ${yB} : qu'est-ce qui a motivé l'arrêt (prix, qualité, logistique, carte, autre fournisseur) ? Que faudrait-il pour reprendre en 2027 ?`,`CA ${yA} : ${eur(tA)}, ${yB} : 0 €`);
+  if(rB.length&&!rA.length) q(`Première saison avec nous en ${yB} : qu'avez-vous apprécié, que faudrait-il améliorer (qualité, régularité, conditionnement, livraison) ?`,`Nouveau client ${yB} : ${eur(tB)}`);
+  for(const x of V){
+    const share=totV.get(x.k)?x.b.ca/totV.get(x.k):0;
+    if(x.a.ca>0&&!x.b.ca) q(`${x.k} : vous n'en avez plus pris en ${yB}. Pourquoi (demande de vos clients, prix, qualité, format) ? En reprendriez-vous en 2027, et à quel moment ?`,`${eur(x.a.ca)} en ${yA}, 0 € en ${yB}`);
+    else if(!x.a.ca&&x.b.ca>0&&rA.length) q(`${x.k} : nouveau en ${yB}. Quel volume par semaine prévoir pour 2027, et de quelle semaine à quelle semaine ?`,`${eur(x.b.ca)} · ${n0(x.b.u)} unités en ${yB}`);
+    else if(x.dp!=null&&x.dp<=-0.3&&x.a.ca>=50) q(`${x.k} : vos achats ont baissé de ${Math.round(-x.dp*100)} %. Qu'est-ce qui a changé ? Quel volume pouvons-nous prévoir pour 2027 ?`,`${eur(x.a.ca)} → ${eur(x.b.ca)}`);
+    else if(x.dp!=null&&x.dp>=0.3&&x.b.ca>=50) q(`${x.k} : vos achats ont augmenté de ${Math.round(x.dp*100)} %. La demande va-t-elle encore monter en 2027 ? Pouvez-vous vous engager sur un volume par semaine ?`,`${eur(x.a.ca)} → ${eur(x.b.ca)}`);
+    if(x.b.ca>0&&sature.has(x.k)) q(`${x.k} : toute notre production a été vendue en ${yB}. Combien voulez-vous réserver par semaine pour 2027 ?`,`Variété vendue à 90 % ou plus de la récolte`);
+    if(share>=0.5&&x.b.ca>=200) q(`${x.k} : vous achetez ${Math.round(share*100)} % de notre production. Peut-on caler ensemble un planning de volumes 2027 (semaine par semaine) avant nos semis ?`,`Client principal de la variété`);
+  }
+  if(rB.length){ const ms=rB.map(r=>r.m); q(`Saison ${yB} : vos commandes vont de ${MONTHS[Math.min(...ms)]} à ${MONTHS[Math.max(...ms)]}. Voulez-vous démarrer plus tôt ou finir plus tard en 2027 ?`,`${wk(rB)} semaines de commande en ${yB}`); }
+  if(dispo.length) q(`Nous aurons de la disponibilité sur ${fmtList(dispo)} : seriez-vous intéressé ? Voulez-vous des échantillons ?`,`Variétés avec récolte invendue en ${yB}, que ce client n'achète pas`);
+  q(`Avez-vous des demandes de variétés ou de formats (bouquet, boîte, vrac) que nous ne proposons pas aujourd'hui ?`,`Pour l'assolement 2027`);
+  q(`Tarifs 2027 : nous prévoyons une révision des prix. Quel est votre retour, et sur quelles variétés êtes-vous le plus sensible au prix ?`,`Prix moyens ${yB} dans le tableau ci-dessus`);
+  q(`Organisation : fréquence de commande, jours de livraison et délais vous conviennent-ils ?`,``);
+  const notes=notesGet()[client]||'';
+  // ---- rendu ----
+  const months=[...Array(12).keys()].filter(i=>rA.some(r=>r.m==i)||rB.some(r=>r.m==i));
+  const mA=months.map(i=>rA.filter(r=>r.m==i).reduce((s,r)=>s+r.ca,0)), mB=months.map(i=>rB.filter(r=>r.m==i).reduce((s,r)=>s+r.ca,0));
+  let h=`<div class="noprint" style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px">${fromVar?`<button id="fBack">← ${esc(fromVar)}</button>`:''}<button class="pri" id="fPrint">Imprimer / PDF</button><button onclick="detail.classList.add('hide')">Fermer</button></div>
+  <div class="fiche"><div class="hd"><div><h2 style="margin:0">${esc(client)}</h2><div class="note">${seg}${ville?' · '+esc(ville):''} · Fiche activité ${yA}-${yB}${cut} · Wesh Grow, ferme de Saint-Ouen</div></div>
+  <div class="note">Éditée le ${new Date().toLocaleDateString('fr-FR')}</div></div>
+  <div class="kpis" style="margin-top:12px">${[[eur(tA),'CA '+yA],[eur(tB),'CA '+yB],[fmtD(tB-tA),'Écart'],[rA.length&&rB.length?fmtP(dpct(tA,tB)):'–','Évolution'],[`${A.size} → ${B.size}`,gk=='cult'?'Cultures achetées':'Produits achetés'],[`${wk(rA)} → ${wk(rB)}`,'Semaines de commande']].map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
+  <h4>Activité par variété</h4>
+  <table><tr><th>Variété</th><th>CA ${yA}</th><th>CA ${yB}</th><th>Écart</th><th>Évol.</th><th>Unités ${yA}</th><th>Unités ${yB}</th><th>Prix moy. ${yA}</th><th>Prix moy. ${yB}</th><th class="l">Mois ${yB}</th><th>Part de la variété ${yB}</th></tr>
+  ${V.map(x=>{const share=totV.get(x.k)?x.b.ca/totV.get(x.k):0; const mb=[...x.b.months].sort((a,b)=>a-b);
+    return `<tr><td>${esc(x.k)}</td><td>${eur(x.a.ca)}</td><td>${eur(x.b.ca)}</td><td>${fmtD(x.d)}</td><td>${x.a.ca&&x.b.ca?fmtP(x.dp):(!x.a.ca?'nouveau':'arrêt')}</td><td>${n0(x.a.u)}</td><td>${n0(x.b.u)}</td><td>${pm(x.a)?pm(x.a).toFixed(2)+' €':'–'}</td><td>${pm(x.b)?pm(x.b).toFixed(2)+' €':'–'}</td><td class="l">${mb.length?MONTHS[mb[0]]+(mb.length>1?' → '+MONTHS[mb[mb.length-1]]:''):'–'}</td><td>${x.b.ca?pct(share):''}</td></tr>`}).join('')}
+  <tr class="grp"><td>Total</td><td>${eur(tA)}</td><td>${eur(tB)}</td><td>${fmtD(tB-tA)}</td><td>${rA.length&&rB.length?fmtP(dpct(tA,tB)):''}</td><td>${n0(rA.reduce((s,r)=>s+r.u,0))}</td><td>${n0(rB.reduce((s,r)=>s+r.u,0))}</td><td colspan="4"></td></tr></table>
+  <h4>CA par mois</h4>
+  <table><tr><th></th>${months.map(i=>`<th>${MONTHS[i]}</th>`).join('')}</tr><tr><td>${yA}</td>${mA.map(v=>`<td>${v?n0(v):''}</td>`).join('')}</tr><tr><td>${yB}</td>${mB.map(v=>`<td>${v?n0(v):''}</td>`).join('')}</tr></table>
+  <h4>Questions à poser pour 2027</h4>
+  <ul class="qs">${Q.map(x=>`<li>${esc(x.t)}${x.why?`<small>${esc(x.why)}</small>`:''}</li>`).join('')}</ul>
+  <h4>Notes et réponses du client</h4>
+  <div class="notes" contenteditable="true" id="fNotes" data-placeholder="Notez ici les réponses…">${esc(notes)}</div>
+  <p class="note noprint">Les notes sont gardées sur cet ordinateur.</p></div>`;
+  detail.classList.add('wide'); detail.innerHTML=h; detail.classList.remove('hide'); detail.scrollTop=0;
+  fNotes.oninput=()=>{ const N=notesGet(); N[client]=fNotes.innerText; lsSet(LS_NOTES,JSON.stringify(N)) };
+  fPrint.onclick=()=>{ document.body.classList.add('pf'); const t=document.title; document.title='Fiche '+client+' '+yA+'-'+yB; window.print(); document.title=t; document.body.classList.remove('pf') };
+  if(fromVar) fBack.onclick=()=>detailEvo(fromVar);
 }
 
 // ---------- Assolement ----------
