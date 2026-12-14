@@ -62,19 +62,20 @@ small.m{color:var(--mut)}
 <header>
   <div><h1>Ventes ferme de Saint-Ouen</h1><div class="sub" id="hsub">Analyse des commandes pour préparer l'assolement 2027</div></div>
   <div class="sp"></div>
-  <button id="btnLoad">Charger un export CSV</button>
+  <button id="btnLoad">Ajouter un export CSV</button>
   <button id="btnClear" class="hide">Effacer les données</button>
   <input type="file" id="file" accept=".csv,text/csv" class="hide">
 </header>
 <main>
   <div id="drop">
     <h2>Déposez ici l'export des commandes (CSV)</h2>
-    <p class="note">Export de la plateforme de commandes, séparateur « ; ». Le fichier est lu dans votre navigateur : rien n'est envoyé ni publié. Il reste mémorisé sur cet ordinateur jusqu'à ce que vous l'effaciez.</p>
+    <p class="note">Un fichier par saison (2025, 2026…) : chargez-les l'un après l'autre pour comparer les années. Export de la plateforme de commandes, séparateur « ; ». Le fichier est lu dans votre navigateur : rien n'est envoyé ni publié. Il reste mémorisé sur cet ordinateur jusqu'à ce que vous l'effaciez.</p>
     <button class="pri" onclick="document.getElementById('file').click()">Choisir le fichier</button>
   </div>
 
   <div id="app" class="hide">
     <div class="filters">
+      <label>Année<select id="fYear"></select></label>
       <label>Du<input type="month" id="fFrom"></label>
       <label>Au<input type="month" id="fTo"></label>
       <label>Type de client<select id="fSeg"><option value="">Tous</option><option>Grossiste</option><option>Restaurant</option></select></label>
@@ -88,6 +89,7 @@ small.m{color:var(--mut)}
       <button data-t="cli">Clients</button>
       <button data-t="mat">Matrice client × variété</button>
       <button data-t="sea">Saisonnalité</button>
+      <button data-t="evo">Évolution</button>
       <button data-t="asso">Assolement</button>
       <button data-t="plan">Plan 2027</button>
     </nav>
@@ -117,6 +119,18 @@ small.m{color:var(--mut)}
       <div class="card"><h3>Saisonnalité par mois</h3><p class="note">Ce qui a été vendu chaque mois, selon la mesure choisie. Sert à caler les dates de semis et de plantation.</p><div id="tblSea"></div></div>
       <div class="card"><h3>Rythme hebdomadaire (unités)</h3>
         <p class="note">Sur les semaines où la variété a été vendue : moyenne, semaine la plus forte (pic) et nombre de semaines actives. Le pic sert à dimensionner les surfaces.</p><div id="tblWeek"></div></div>
+    </section>
+
+    <section id="t-evo" class="hide">
+      <div class="filters">
+        <label>Année de référence<select id="eA"></select></label>
+        <label>Comparée à<select id="eB"></select></label>
+        <label style="flex-direction:row;align-items:center;gap:6px;margin-top:14px"><input type="checkbox" id="eSame" checked> Même période (jusqu'à la dernière livraison de l'année comparée)</label>
+      </div>
+      <div class="kpis" id="eKpis"></div>
+      <div class="card"><h3>CA par variété : référence vs comparée</h3><div class="chartbox"><canvas id="cEvo"></canvas></div></div>
+      <div class="card"><h3>Évolution par variété</h3><p class="note">Utilise les filtres du haut (type de client, regroupement, recherche) mais pas l'année ni les mois.</p><div id="tblEvo"></div></div>
+      <div class="card"><h3>Évolution par client</h3><div id="tblEvoCli"></div></div>
     </section>
 
     <section id="t-asso" class="hide">
@@ -182,9 +196,13 @@ const num = s => { const v=parseFloat(String(s||'').replace(/\s/g,'').replace(',
 const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 
 function variety(d){
-  let v=d.split(' - ')[0].replace(/\s+/g,' ').trim();
+  let v=d.split(/ - |VRAC-/)[0].replace(/\s+/g,' ').trim();
   const k=norm(v);
   if(k.includes('biquin')) return 'Piment Biquinho';
+  if(k=='basiic thai'||k=='basilic thai') return 'Basilic Thaï';
+  if(k.startsWith('estragon du mexique')) return 'Estragon Mexique';
+  if(k=='oseille') return 'Oseille Veine';
+  if(k.startsWith('feuilles de courgette')) return 'Feuilles de courgette';
   if(k.startsWith('tagete passion')) return 'Tagète Passion';
   if(k.startsWith("fleur d'ail")) return "Fleur d'ail";
   return v;
@@ -200,22 +218,42 @@ function isoWeek(d){ const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.ge
 
 let ALL=[], S={tab:'var',sort:{}}, charts={};
 
-function load(text){
+// ---------- Fichiers chargés (un par année) ----------
+const LS_FILES='wg_stouen_files'; let FILES={};
+function parseRows(text){
   const rows=parseCSV(text);
-  if(!rows.length || !('Montant HT' in rows[0]) || !('Désignation produit' in rows[0])){ alert("Ce fichier ne ressemble pas à l'export des commandes (colonnes « Montant HT » et « Désignation produit » introuvables)."); return false }
-  ALL=rows.map(r=>{
+  if(!rows.length || !('Montant HT' in rows[0]) || !('Désignation produit' in rows[0])) return null;
+  return rows.map(r=>{
     const [dd,mm,yy]=(r['Date de livraison']||'').split('/'); const d=new Date(+yy,+mm-1,+dd);
     const v=variety(r['Désignation produit']||'');
     const fmt=(r['Désignation produit']||'').split(' - ')[1]||'';
     return { d, ym:yy+'-'+mm, m:+mm-1, wk:isoWeek(d), client:(r['Client']||'').trim(), seg:segment(r),
       var:v, cult:culture(v), fmt:fmt.trim(), ca:num(r['Montant HT']), u:num(r['Unités livrées']), unitPrix:r['Unité Prix']||'U' };
   }).filter(r=>r.u>0 && !isNaN(r.d));
-  const yms=[...new Set(ALL.map(r=>r.ym))].sort();
-  fFrom.value=yms[0]; fTo.value=yms[yms.length-1];
-  const d0=new Date(Math.min(...ALL.map(r=>r.d))), d1=new Date(Math.max(...ALL.map(r=>r.d)));
-  hsub.textContent=`Livraisons du ${d0.toLocaleDateString('fr-FR')} au ${d1.toLocaleDateString('fr-FR')} · ${ALL.length} lignes`;
+}
+const yearsOf=rs=>[...new Set(rs.map(r=>r.d.getFullYear()))].sort();
+function addFile(text){
+  const rs=parseRows(text);
+  if(!rs||!rs.length){ alert("Ce fichier ne ressemble pas à l'export des commandes (colonnes « Montant HT » et « Désignation produit » introuvables)."); return }
+  const ys=yearsOf(rs), key=ys[0]==ys[ys.length-1]?String(ys[0]):ys[0]+'-'+ys[ys.length-1];
+  if(FILES[key] && !confirm(`Un export ${key} est déjà chargé. Le remplacer par ce fichier ?`)) return;
+  FILES[key]=text; lsSet(LS_FILES,JSON.stringify(FILES)); rebuild(+ys[ys.length-1]);
+}
+function rebuild(pick){
+  ALL=[]; for(const t of Object.values(FILES)){ const rs=parseRows(t); if(rs) ALL.push(...rs) }
+  if(!ALL.length) return;
+  const ys=yearsOf(ALL);
+  fYear.innerHTML=ys.map(y=>`<option>${y}</option>`).join('');
+  eA.innerHTML=ys.map(y=>`<option>${y}</option>`).join(''); eB.innerHTML=eA.innerHTML;
+  eA.value=ys[Math.max(0,ys.length-2)]; eB.value=ys[ys.length-1];
+  fYear.value=pick&&ys.includes(pick)?pick:ys[ys.length-1]; setYear();
+  hsub.textContent=`Exports chargés : ${Object.keys(FILES).sort().join(', ')} · ${ALL.length} lignes`;
   drop.classList.add('hide'); app.classList.remove('hide'); btnClear.classList.remove('hide');
-  render(); return true;
+  render();
+}
+function setYear(){
+  const yms=[...new Set(ALL.filter(r=>r.d.getFullYear()==+fYear.value).map(r=>r.ym))].sort();
+  fFrom.value=yms[0]; fTo.value=yms[yms.length-1];
 }
 
 function rows(){
@@ -256,7 +294,7 @@ function render(){
     [eur(tot),'CA HT'],[n0(totU),'Unités livrées'],[cl.size,'Clients'],[vs.size,gk=='cult'?'Cultures':'Produits'],
     [pct(tot?gros/tot:0),'CA grossistes'],[n0(free),'Unités gratuites (prix 0)']
   ].map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
-  ({var:rVar,cli:rCli,mat:rMat,sea:rSea,asso:rAsso,plan:rPlan})[S.tab](rs,gk,meas,tot);
+  ({var:rVar,cli:rCli,mat:rMat,sea:rSea,evo:rEvo,asso:rAsso,plan:rPlan})[S.tab](rs,gk,meas,tot);
 }
 
 function rVar(rs,gk,meas,tot){
@@ -315,6 +353,40 @@ function rSea(rs,gk,meas){
   sortable('wk',null,w,'u');
   const cols=[{t:gk=='cult'?'Culture':'Produit',k:'k',l:1},{t:'Unités',k:'u'},{t:'Semaines actives',k:'nw'},{t:'Moy./semaine',k:'avg'},{t:'Pic hebdo',k:'pk'},{t:'Semaine du pic',k:'pkw',l:1},{t:'1re vente',k:'first',l:1},{t:'Dernière vente',k:'last',l:1}];
   tblWeek.innerHTML='<table>'+th('wk',cols)+w.map(x=>`<tr><td>${esc(x.k)}</td><td>${n0(x.u)}</td><td>${x.nw}</td><td>${n1(x.avg)}</td><td>${n0(x.pk)}</td><td class="l">${x.pkw}</td><td class="l">${x.first}</td><td class="l">${x.last}</td></tr>`).join('')+'</table>';
+}
+
+// ---------- Évolution entre deux années ----------
+function rowsY(y){ const q=norm(fQ.value.trim()), seg=fSeg.value;
+  return ALL.filter(r=>r.d.getFullYear()==y&&(!seg||r.seg==seg)&&(!q||norm(r.client).includes(q)||norm(r.var).includes(q)||norm(r.cult).includes(q))); }
+const dpct=(a,b)=>a?(b-a)/a:null;
+const fmtD=v=>`<span style="color:${v>0?'var(--g)':v<0?'var(--warn)':''}">${v>0?'+':''}${n0(v)} €</span>`;
+const fmtP=v=>v==null?'–':`<span style="color:${v>0?'var(--g)':v<0?'var(--warn)':''}">${v>0?'+':''}${(v*100).toLocaleString('fr-FR',{maximumFractionDigits:0})} %</span>`;
+function rEvo(rs0,gk){
+  const yA=+eA.value, yB=+eB.value;
+  if(!yA||!yB||yA==yB){ eKpis.innerHTML=''; tblEvo.innerHTML='<p class="note">Chargez un deuxième export (une autre année) et choisissez deux années différentes.</p>'; tblEvoCli.innerHTML=''; return }
+  const rB=rowsY(yB); let rA=rowsY(yA), cut='';
+  if(eSame.checked && rB.length){ const last=new Date(Math.max(...rB.map(r=>r.d))), lm=last.getMonth(), ld=last.getDate();
+    rA=rA.filter(r=>r.d.getMonth()<lm||(r.d.getMonth()==lm&&r.d.getDate()<=ld)); cut=` jusqu'au ${last.toLocaleDateString('fr-FR',{day:'numeric',month:'long'})}`; }
+  const cmp=(key)=>{ const A=new Map(group(rA,key).map(x=>[x.k,x])), B=new Map(group(rB,key).map(x=>[x.k,x]));
+    return [...new Set([...A.keys(),...B.keys()])].map(k=>{ const a=A.get(k)||{ca:0,u:0,free:0,cli:new Map(),seg:''}, b=B.get(k)||{ca:0,u:0,free:0,cli:new Map(),seg:''};
+      const pm=x=>x.u-x.free>0?x.ca/(x.u-x.free):0;
+      return {k,seg:b.seg||a.seg,caA:a.ca,caB:b.ca,d:b.ca-a.ca,dp:dpct(a.ca,b.ca),uA:a.u,uB:b.u,cA:a.cli.size,cB:b.cli.size,pmA:pm(a),pmB:pm(b),
+        st:!a.ca&&b.ca?'Nouveau':a.ca&&!b.ca?'Disparu':''} }) };
+  const V=cmp(gk), C=cmp('client');
+  const tA=rA.reduce((s,r)=>s+r.ca,0), tB=rB.reduce((s,r)=>s+r.ca,0);
+  const cA=new Set(rA.map(r=>r.client)), cB=new Set(rB.map(r=>r.client));
+  eKpis.innerHTML=[[eur(tA),`CA ${yA}${cut}`],[eur(tB),`CA ${yB}${cut}`],[fmtD(tB-tA),'Écart'],[fmtP(dpct(tA,tB)),'Évolution'],
+    [`${cA.size} → ${cB.size}`,'Clients'],[`${[...cB].filter(c=>!cA.has(c)).length} / ${[...cA].filter(c=>!cB.has(c)).length}`,'Clients gagnés / perdus']]
+    .map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  sortable('evo',null,V,'caB');
+  const cols=[{t:gk=='cult'?'Culture':'Produit',k:'k',l:1},{t:'CA '+yA,k:'caA'},{t:'CA '+yB,k:'caB'},{t:'Écart €',k:'d'},{t:'Évol. %',k:'dp'},{t:'Unités '+yA,k:'uA'},{t:'Unités '+yB,k:'uB'},{t:'Prix moy. '+yA,k:'pmA'},{t:'Prix moy. '+yB,k:'pmB'},{t:'Clients '+yA,k:'cA'},{t:'Clients '+yB,k:'cB'},{t:'',k:'st',l:1}];
+  tblEvo.innerHTML='<table>'+th('evo',cols)+V.map(x=>`<tr><td>${esc(x.k)}</td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${x.caA||x.caB?fmtP(x.dp):''}</td><td>${n0(x.uA)}</td><td>${n0(x.uB)}</td><td>${x.pmA?x.pmA.toFixed(2)+' €':'–'}</td><td>${x.pmB?x.pmB.toFixed(2)+' €':'–'}</td><td>${x.cA}</td><td>${x.cB}</td><td class="l">${x.st?`<span class="pill ${x.st=='Disparu'?'r':''}">${x.st}</span>`:''}</td></tr>`).join('')
+    +`<tr class="grp"><td>Total</td><td>${eur(tA)}</td><td>${eur(tB)}</td><td>${fmtD(tB-tA)}</td><td>${fmtP(dpct(tA,tB))}</td><td colspan="7"></td></tr></table>`;
+  sortable('evoc',null,C,'caB');
+  const cc=[{t:'Client',k:'k',l:1},{t:'Type',k:'seg',l:1},{t:'CA '+yA,k:'caA'},{t:'CA '+yB,k:'caB'},{t:'Écart €',k:'d'},{t:'Évol. %',k:'dp'},{t:'',k:'st',l:1}];
+  tblEvoCli.innerHTML='<table>'+th('evoc',cc)+C.map(x=>`<tr><td>${esc(x.k)}</td><td class="l"><span class="pill ${x.seg=='Restaurant'?'r':''}">${x.seg}</span></td><td>${eur(x.caA)}</td><td>${eur(x.caB)}</td><td>${fmtD(x.d)}</td><td>${x.caA||x.caB?fmtP(x.dp):''}</td><td class="l">${x.st?`<span class="pill ${x.st=='Disparu'?'r':''}">${x.st}</span>`:''}</td></tr>`).join('')+'</table>';
+  const top=[...V].sort((a,b)=>Math.max(b.caA,b.caB)-Math.max(a.caA,a.caB)).slice(0,15);
+  chart('cEvo',{type:'bar',data:{labels:top.map(x=>x.k),datasets:[{label:String(yA),data:top.map(x=>x.caA),backgroundColor:'#c9d9bf'},{label:String(yB),data:top.map(x=>x.caB),backgroundColor:'#2f6b3a'}]},options:{maintainAspectRatio:false,scales:{y:{ticks:{callback:v=>n0(v)}},x:{ticks:{autoSkip:false}}}}});
 }
 
 // ---------- Assolement ----------
@@ -417,17 +489,20 @@ function detailCli(c,gk){
 
 // ---------- UI ----------
 tabs.onclick=e=>{const b=e.target.closest('button');if(!b)return;S.tab=b.dataset.t;tabs.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x==b));document.querySelectorAll('main section').forEach(s=>s.classList.toggle('hide',s.id!='t-'+S.tab));render()};
-['fFrom','fTo','fSeg','fGroup','fMeas','fTopN'].forEach(id=>document.getElementById(id).onchange=render);
+['fFrom','fTo','fSeg','fGroup','fMeas','fTopN','eA','eB','eSame'].forEach(id=>document.getElementById(id).onchange=render);
 fQ.oninput=render;
+fYear.onchange=()=>{setYear();render()};
 btnLoad.onclick=()=>file.click();
 file.onchange=()=>readFile(file.files[0]);
-btnClear.onclick=()=>{ if(confirm('Effacer les données chargées sur cet ordinateur ?')){ lsDel(LS_DATA); location.reload() } };
-function readFile(f){ if(!f) return; const rd=new FileReader(); rd.onload=()=>{ if(load(rd.result)) lsSet(LS_DATA,rd.result) }; rd.readAsText(f,'utf-8'); }
+btnClear.onclick=()=>{ if(confirm('Effacer tous les exports chargés sur cet ordinateur ?')){ lsDel(LS_FILES); lsDel(LS_DATA); location.reload() } };
+function readFile(f){ if(!f) return; const rd=new FileReader(); rd.onload=()=>{ addFile(rd.result); file.value='' }; rd.readAsText(f,'utf-8'); }
 ['dragover','dragenter'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
 document.addEventListener('dragleave',()=>drop.classList.remove('over'));
 document.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');readFile(e.dataTransfer.files[0])});
 document.addEventListener('keydown',e=>{if(e.key=='Escape')detail.classList.add('hide')});
-const saved=lsGet(LS_DATA); if(saved) load(saved);
+try{ FILES=JSON.parse(lsGet(LS_FILES)||'{}') }catch(e){ FILES={} }
+const old=lsGet(LS_DATA); if(old){ const rs=parseRows(old); if(rs&&rs.length){ const ys=yearsOf(rs); FILES[String(ys[ys.length-1])]=old; lsSet(LS_FILES,JSON.stringify(FILES)) } lsDel(LS_DATA) }
+rebuild();
 </script>
 </body>
 </html>
