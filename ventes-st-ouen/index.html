@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ventes Saint-Ouen — Assolement 2027</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f6f5f0;--card:#fff;--ink:#1f2a1f;--mut:#6b7468;--line:#e4e2da;--g:#2f6b3a;--g2:#7fae6e;--g3:#d9e8cf;--warn:#b5651d}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--g);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:600}
+header .sub{opacity:.8;font-size:13px}
+header .sp{flex:1}
+button,.btn{font:inherit;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer}
+header button{background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)}
+button.pri{background:var(--g);color:#fff;border-color:var(--g)}
+main{max-width:1400px;margin:0 auto;padding:18px 24px 60px}
+#drop{border:2px dashed var(--g2);border-radius:14px;background:#fff;padding:60px 20px;text-align:center;margin-top:30px}
+#drop.over{background:var(--g3)}
+#drop h2{margin:0 0 8px;font-size:20px}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.filters label{font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi .v{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:12px;color:var(--mut)}
+nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+nav.tabs button{border:none;background:none;border-bottom:3px solid transparent;border-radius:0;padding:8px 14px;color:var(--mut)}
+nav.tabs button.on{color:var(--g);border-bottom-color:var(--g);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px;overflow:auto}
+.card h3{margin:0 0 10px;font-size:15px}
+.note{font-size:12px;color:var(--mut);margin:0 0 10px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-size:12px;color:var(--mut);font-weight:600;cursor:pointer;position:sticky;top:0;background:#fff;z-index:1}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:#fff;z-index:2}
+td.l,th.l{text-align:left}
+tr.grp td{background:#f3f6ef;font-weight:600}
+tr.grp td:first-child{background:#f3f6ef}
+tr.sub td:first-child{padding-left:24px;color:#3b4a3b}
+tr.click{cursor:pointer}tr.click:hover td{background:#f7faf4}
+.bar{display:inline-block;height:8px;background:var(--g2);border-radius:4px;vertical-align:middle}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;background:var(--g3);color:var(--g)}
+.pill.r{background:#f6e7d6;color:var(--warn)}
+.dep{color:var(--warn);font-weight:600}
+.heat td.h{min-width:54px;font-size:12px}
+.season{display:inline-flex;gap:2px}
+.season i{width:9px;height:12px;border-radius:2px;background:#eee;display:inline-block}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:900px){.row2{grid-template-columns:1fr}}
+.chartbox{position:relative;height:380px}
+.hide{display:none}
+#detail{position:fixed;right:0;top:0;bottom:0;width:min(560px,100%);background:#fff;box-shadow:-8px 0 30px rgba(0,0,0,.15);padding:18px;overflow:auto;z-index:20}
+#detail .x{float:right}
+small.m{color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Ventes ferme de Saint-Ouen</h1><div class="sub" id="hsub">Analyse des commandes pour préparer l'assolement 2027</div></div>
+  <div class="sp"></div>
+  <button id="btnLoad">Charger un export CSV</button>
+  <button id="btnClear" class="hide">Effacer les données</button>
+  <input type="file" id="file" accept=".csv,text/csv" class="hide">
+</header>
+<main>
+  <div id="drop">
+    <h2>Déposez ici l'export des commandes (CSV)</h2>
+    <p class="note">Export de la plateforme de commandes, séparateur « ; ». Le fichier est lu dans votre navigateur : rien n'est envoyé ni publié. Il reste mémorisé sur cet ordinateur jusqu'à ce que vous l'effaciez.</p>
+    <button class="pri" onclick="document.getElementById('file').click()">Choisir le fichier</button>
+  </div>
+
+  <div id="app" class="hide">
+    <div class="filters">
+      <label>Du<input type="month" id="fFrom"></label>
+      <label>Au<input type="month" id="fTo"></label>
+      <label>Type de client<select id="fSeg"><option value="">Tous</option><option>Grossiste</option><option>Restaurant</option></select></label>
+      <label>Regrouper<select id="fGroup"><option value="cult">Par culture (assolement)</option><option value="var">Par produit vendu</option></select></label>
+      <label>Mesure<select id="fMeas"><option value="ca">CA HT (€)</option><option value="u">Unités livrées</option></select></label>
+      <label>Recherche<input id="fQ" placeholder="client ou variété"></label>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <nav class="tabs" id="tabs">
+      <button data-t="var" class="on">Variétés</button>
+      <button data-t="cli">Clients</button>
+      <button data-t="mat">Matrice client × variété</button>
+      <button data-t="sea">Saisonnalité</button>
+      <button data-t="plan">Plan 2027</button>
+    </nav>
+
+    <section id="t-var">
+      <div class="row2">
+        <div class="card"><h3>CA par variété</h3><div class="chartbox"><canvas id="cVar"></canvas></div></div>
+        <div class="card"><h3>CA par mois</h3><div class="chartbox"><canvas id="cMonth"></canvas></div></div>
+      </div>
+      <div class="card"><h3>Détail par variété</h3>
+        <p class="note">« Dépendance » = part du CA de la variété faite par son premier client. Au-delà de 60 %, la variété repose sur un seul acheteur. Cliquez une ligne pour voir ses clients.</p>
+        <div id="tblVar"></div></div>
+    </section>
+
+    <section id="t-cli" class="hide">
+      <div class="card"><h3>Détail par client</h3><p class="note">Cliquez un client pour voir ce qu'il achète.</p><div id="tblCli"></div></div>
+    </section>
+
+    <section id="t-mat" class="hide">
+      <div class="card"><h3>Matrice client × variété</h3>
+        <p class="note">Clients en lignes (classés par CA), variétés en colonnes. Intensité de couleur = poids dans la variété. Ligne « Nb clients » = combien de clients achètent chaque variété.</p>
+        <label class="note">Clients affichés : <select id="fTopN"><option value="15">15 premiers</option><option value="30">30 premiers</option><option value="9999">Tous</option></select></label>
+        <div id="tblMat"></div></div>
+    </section>
+
+    <section id="t-sea" class="hide">
+      <div class="card"><h3>Saisonnalité par mois</h3><p class="note">Ce qui a été vendu chaque mois, selon la mesure choisie. Sert à caler les dates de semis et de plantation.</p><div id="tblSea"></div></div>
+      <div class="card"><h3>Rythme hebdomadaire (unités)</h3>
+        <p class="note">Sur les semaines où la variété a été vendue : moyenne, semaine la plus forte (pic) et nombre de semaines actives. Le pic sert à dimensionner les surfaces.</p><div id="tblWeek"></div></div>
+    </section>
+
+    <section id="t-plan" class="hide">
+      <div class="card"><h3>Objectifs 2027 par culture</h3>
+        <p class="note">Partez du réalisé 2026 et appliquez une évolution par culture (ou globale). Le tableau donne les unités à produire par mois en 2027, avec la même saisonnalité qu'en 2026. Vos réglages sont mémorisés.</p>
+        <div class="filters"><label>Évolution globale (%)<input type="number" id="pGlob" value="0" step="5" style="width:90px"></label>
+        <button id="pApply">Appliquer à toutes les cultures</button><button id="pExport">Exporter le plan (CSV)</button></div>
+        <div id="tblPlan"></div></div>
+    </section>
+  </div>
+</main>
+<div id="detail" class="hide"></div>
+
+<script>
+// ---------- Référentiel : produit vendu -> culture (pour l'assolement) ----------
+const CULTURE_RULES = [
+  [/courgette/i, 'Courgette'],
+  [/fenouil/i, 'Fenouil'],
+  [/ciboule de chine/i, 'Ciboule de Chine'],
+  [/^piment/i, 'Piments'],
+  [/tag[eè]te passion/i, 'Tagète Passion'],
+];
+const MONTHS = ['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
+const LS_DATA = 'wg_stouen_csv', LS_PLAN = 'wg_stouen_plan';
+const eur = v => v.toLocaleString('fr-FR',{maximumFractionDigits:0})+' €';
+const n0 = v => v.toLocaleString('fr-FR',{maximumFractionDigits:0});
+const n1 = v => v.toLocaleString('fr-FR',{maximumFractionDigits:1});
+const pct = v => (v*100).toLocaleString('fr-FR',{maximumFractionDigits:1})+' %';
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const lsGet = k => { try { return localStorage.getItem(k) } catch(e){ return null } };
+const lsSet = (k,v) => { try { localStorage.setItem(k,v) } catch(e){} };
+const lsDel = k => { try { localStorage.removeItem(k) } catch(e){} };
+
+function parseCSV(text){
+  const rows=[]; let row=[], f='', q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c=='"'){ if(text[i+1]=='"'){f+='"';i++} else q=false } else f+=c }
+    else if(c=='"') q=true;
+    else if(c==';'){ row.push(f); f='' }
+    else if(c=='\n'){ row.push(f); rows.push(row); row=[]; f='' }
+    else if(c!='\r') f+=c;
+  }
+  if(f||row.length){ row.push(f); rows.push(row) }
+  const h=rows.shift().map(s=>s.replace(/^﻿/,'').trim());
+  return rows.filter(r=>r.length>1).map(r=>Object.fromEntries(h.map((k,i)=>[k,r[i]??''])));
+}
+const num = s => { const v=parseFloat(String(s||'').replace(/\s/g,'').replace(',','.')); return isNaN(v)?0:v };
+const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+
+function variety(d){
+  let v=d.split(' - ')[0].replace(/\s+/g,' ').trim();
+  const k=norm(v);
+  if(k.includes('biquin')) return 'Piment Biquinho';
+  if(k.startsWith('tagete passion')) return 'Tagète Passion';
+  if(k.startsWith("fleur d'ail")) return "Fleur d'ail";
+  return v;
+}
+function culture(v){ for(const [re,c] of CULTURE_RULES) if(re.test(v)) return c; return v; }
+function segment(r){
+  const f=norm(r['Famille de client']||''), c=norm(r['Client']||'');
+  if(f.includes('troopers')||f.includes('pickup')) return 'Grossiste';
+  if(f.includes('directement') && /halles|fruit|primeur|natoora|vergers|grossiste/.test(c)) return 'Grossiste';
+  return 'Restaurant';
+}
+function isoWeek(d){ const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())); const day=t.getUTCDay()||7; t.setUTCDate(t.getUTCDate()+4-day); const y=t.getUTCFullYear(); const w=Math.ceil(((t-Date.UTC(y,0,1))/864e5+1)/7); return y+'-S'+String(w).padStart(2,'0'); }
+
+let ALL=[], S={tab:'var',sort:{}}, charts={};
+
+function load(text){
+  const rows=parseCSV(text);
+  if(!rows.length || !('Montant HT' in rows[0]) || !('Désignation produit' in rows[0])){ alert("Ce fichier ne ressemble pas à l'export des commandes (colonnes « Montant HT » et « Désignation produit » introuvables)."); return false }
+  ALL=rows.map(r=>{
+    const [dd,mm,yy]=(r['Date de livraison']||'').split('/'); const d=new Date(+yy,+mm-1,+dd);
+    const v=variety(r['Désignation produit']||'');
+    const fmt=(r['Désignation produit']||'').split(' - ')[1]||'';
+    return { d, ym:yy+'-'+mm, m:+mm-1, wk:isoWeek(d), client:(r['Client']||'').trim(), seg:segment(r),
+      var:v, cult:culture(v), fmt:fmt.trim(), ca:num(r['Montant HT']), u:num(r['Unités livrées']), unitPrix:r['Unité Prix']||'U' };
+  }).filter(r=>r.u>0 && !isNaN(r.d));
+  const yms=[...new Set(ALL.map(r=>r.ym))].sort();
+  fFrom.value=yms[0]; fTo.value=yms[yms.length-1];
+  const d0=new Date(Math.min(...ALL.map(r=>r.d))), d1=new Date(Math.max(...ALL.map(r=>r.d)));
+  hsub.textContent=`Livraisons du ${d0.toLocaleDateString('fr-FR')} au ${d1.toLocaleDateString('fr-FR')} · ${ALL.length} lignes`;
+  drop.classList.add('hide'); app.classList.remove('hide'); btnClear.classList.remove('hide');
+  render(); return true;
+}
+
+function rows(){
+  const q=norm(fQ.value.trim()), seg=fSeg.value, a=fFrom.value, b=fTo.value;
+  return ALL.filter(r=>(!a||r.ym>=a)&&(!b||r.ym<=b)&&(!seg||r.seg==seg)&&(!q||norm(r.client).includes(q)||norm(r.var).includes(q)||norm(r.cult).includes(q)));
+}
+function group(rs,key){
+  const m=new Map();
+  for(const r of rs){ const k=r[key]; let g=m.get(k); if(!g){g={k,ca:0,u:0,lines:0,cli:new Map(),vars:new Map(),months:Array(12).fill(0),monthsU:Array(12).fill(0),weeks:new Map(),seg:r.seg,free:0};m.set(k,g)}
+    g.ca+=r.ca; g.u+=r.u; g.lines++; if(r.ca==0) g.free+=r.u;
+    g.cli.set(r.client,(g.cli.get(r.client)||0)+r.ca); g.vars.set(r[key=='client'?(S.gkey||'cult'):'var'],(g.vars.get(r[key=='client'?(S.gkey||'cult'):'var'])||0)+r.ca);
+    g.months[r.m]+=r.ca; g.monthsU[r.m]+=r.u; g.weeks.set(r.wk,(g.weeks.get(r.wk)||0)+r.u); }
+  return [...m.values()];
+}
+function sortable(id,cols,data,defKey){
+  const st=S.sort[id]||{k:defKey,dir:-1};
+  data.sort((x,y)=>{ const a=x[st.k],b=y[st.k]; return (typeof a=='string'? a.localeCompare(b,'fr') : a-b)*st.dir });
+  return st;
+}
+function th(id,cols){
+  const st=S.sort[id]||{};
+  return '<tr>'+cols.map(c=>`<th class="${c.l?'l':''}" data-tbl="${id}" data-k="${c.k||''}">${c.t}${st.k==c.k?(st.dir<0?' ▼':' ▲'):''}</th>`).join('')+'</tr>';
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('th[data-tbl]'); if(!t||!t.dataset.k) return;
+  const id=t.dataset.tbl, k=t.dataset.k, st=S.sort[id]||{};
+  S.sort[id]={k,dir:st.k==k?-st.dir:-1}; render();
+});
+function seasonBar(arr){ const mx=Math.max(...arr)||1; return '<span class="season">'+arr.slice(3,11).map((v,i)=>`<i title="${MONTHS[i+3]} : ${n0(v)}" style="background:${v?`rgba(47,107,58,${.15+.85*v/mx})`:'#eee'}"></i>`).join('')+'</span>'; }
+
+function render(){
+  const rs=rows(), gk=fGroup.value, meas=fMeas.value; S.gkey=gk;
+  const tot=rs.reduce((s,r)=>s+r.ca,0), totU=rs.reduce((s,r)=>s+r.u,0);
+  const cl=new Set(rs.map(r=>r.client)), vs=new Set(rs.map(r=>r[gk]));
+  const gros=rs.filter(r=>r.seg=='Grossiste').reduce((s,r)=>s+r.ca,0);
+  const free=rs.filter(r=>r.ca==0).reduce((s,r)=>s+r.u,0);
+  kpis.innerHTML=[
+    [eur(tot),'CA HT'],[n0(totU),'Unités livrées'],[cl.size,'Clients'],[vs.size,gk=='cult'?'Cultures':'Produits'],
+    [pct(tot?gros/tot:0),'CA grossistes'],[n0(free),'Unités gratuites (prix 0)']
+  ].map(([v,l])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  ({var:rVar,cli:rCli,mat:rMat,sea:rSea,plan:rPlan})[S.tab](rs,gk,meas,tot);
+}
+
+function rVar(rs,gk,meas,tot){
+  const g=group(rs,gk).map(x=>{ const top=[...x.cli.entries()].sort((a,b)=>b[1]-a[1])[0]||['',0];
+    return {...x,nc:x.cli.size,share:tot?x.ca/tot:0,pm:x.u?x.ca/(x.u-x.free||x.u):0,top:top[0],dep:x.ca?top[1]/x.ca:0} });
+  sortable('var',null,g,'ca');
+  const cols=[{t:gk=='cult'?'Culture':'Produit',k:'k',l:1},{t:'CA HT',k:'ca'},{t:'% CA',k:'share'},{t:'',k:''},{t:'Unités',k:'u'},{t:'Prix moy.',k:'pm'},{t:'Nb clients',k:'nc'},{t:'1er client',k:'top',l:1},{t:'Dépendance',k:'dep'},{t:'Saison avr→nov',k:''}];
+  const mx=Math.max(...g.map(x=>x.ca))||1;
+  tblVar.innerHTML='<table>'+th('var',cols)+g.map(x=>`<tr class="click" data-var="${esc(x.k)}"><td>${esc(x.k)}</td><td>${eur(x.ca)}</td><td>${pct(x.share)}</td><td class="l"><span class="bar" style="width:${80*x.ca/mx}px"></span></td><td>${n0(x.u)}</td><td>${x.pm?x.pm.toFixed(2)+' €':'–'}</td><td>${x.nc}</td><td class="l">${esc(x.top)}</td><td class="${x.dep>.6?'dep':''}">${pct(x.dep)}</td><td class="l">${seasonBar(meas=='u'?x.monthsU:x.months)}</td></tr>`).join('')+'</table>';
+  tblVar.querySelectorAll('tr[data-var]').forEach(tr=>tr.onclick=()=>detailVar(tr.dataset.var,gk));
+  const top=[...g].sort((a,b)=>b[meas]-a[meas]).slice(0,20);
+  chart('cVar',{type:'bar',data:{labels:top.map(x=>x.k),datasets:[{data:top.map(x=>x[meas]),backgroundColor:'#2f6b3a'}]},options:{indexAxis:'y',plugins:{legend:{display:false}},maintainAspectRatio:false,scales:{x:{ticks:{callback:v=>n0(v)}},y:{ticks:{autoSkip:false,font:{size:11}}}}}});
+  const byM=Array(12).fill(0).map((_, i)=>({ca:0,u:0})); rs.forEach(r=>{byM[r.m].ca+=r.ca;byM[r.m].u+=r.u});
+  const ms=[...Array(12).keys()].filter(i=>byM[i].ca||byM[i].u);
+  chart('cMonth',{type:'bar',data:{labels:ms.map(i=>MONTHS[i]),datasets:[{data:ms.map(i=>byM[i][meas]),backgroundColor:'#7fae6e'}]},options:{plugins:{legend:{display:false}},maintainAspectRatio:false,scales:{y:{ticks:{callback:v=>n0(v)}}}}});
+}
+function chart(id,cfg){ if(charts[id]) charts[id].destroy(); if(window.Chart) charts[id]=new Chart(document.getElementById(id),cfg); }
+
+function rCli(rs,gk,meas,tot){
+  const g=group(rs,'client').map(x=>({...x,nv:x.vars.size,share:tot?x.ca/tot:0,first:[...x.vars.entries()].sort((a,b)=>b[1]-a[1]).slice(0,3).map(e=>e[0]).join(', ')}));
+  sortable('cli',null,g,'ca');
+  const cols=[{t:'Client',k:'k',l:1},{t:'Type',k:'seg',l:1},{t:'CA HT',k:'ca'},{t:'% CA',k:'share'},{t:'Unités',k:'u'},{t:'Lignes',k:'lines'},{t:gk=='cult'?'Nb cultures':'Nb produits',k:'nv'},{t:'Principales',k:'first',l:1},{t:'Saison',k:''}];
+  tblCli.innerHTML='<table>'+th('cli',cols)+g.map(x=>`<tr class="click" data-cli="${esc(x.k)}"><td>${esc(x.k)}</td><td class="l"><span class="pill ${x.seg=='Restaurant'?'r':''}">${x.seg}</span></td><td>${eur(x.ca)}</td><td>${pct(x.share)}</td><td>${n0(x.u)}</td><td>${x.lines}</td><td>${x.nv}</td><td class="l">${esc(x.first)}</td><td class="l">${seasonBar(meas=='u'?x.monthsU:x.months)}</td></tr>`).join('')+'</table>';
+  tblCli.querySelectorAll('tr[data-cli]').forEach(tr=>tr.onclick=()=>detailCli(tr.dataset.cli,gk));
+}
+
+function rMat(rs,gk,meas){
+  const vs=group(rs,gk).sort((a,b)=>b[meas]-a[meas]);
+  const cs=group(rs,'client').sort((a,b)=>b[meas]-a[meas]);
+  const n=+fTopN.value, shown=cs.slice(0,n), rest=cs.slice(n);
+  const cell=new Map(); rs.forEach(r=>{const k=r.client+'|'+r[gk]; cell.set(k,(cell.get(k)||0)+r[meas])});
+  const vtot=new Map(vs.map(v=>[v.k,v[meas]]));
+  const fmt=v=>meas=='ca'?n0(v):n0(v);
+  let h='<table class="heat"><tr><th>Client</th><th>Total</th>'+vs.map(v=>`<th title="${esc(v.k)}">${esc(v.k)}</th>`).join('')+'</tr>';
+  h+='<tr class="grp"><td>Nb clients</td><td>'+cs.length+'</td>'+vs.map(v=>`<td>${v.cli.size}</td>`).join('')+'</tr>';
+  h+='<tr class="grp"><td>Total '+(meas=='ca'?'CA €':'unités')+'</td><td>'+fmt(vs.reduce((s,v)=>s+v[meas],0))+'</td>'+vs.map(v=>`<td>${fmt(v[meas])}</td>`).join('')+'</tr>';
+  for(const c of shown){
+    h+=`<tr><td>${esc(c.k)} <small class="m">${c.seg=='Restaurant'?'R':'G'}</small></td><td><b>${fmt(c[meas])}</b></td>`+vs.map(v=>{const x=cell.get(c.k+'|'+v.k)||0; const s=vtot.get(v.k)?x/vtot.get(v.k):0; return `<td class="h" style="background:${x?`rgba(47,107,58,${.08+.8*s})`:''};color:${s>.5?'#fff':''}" title="${esc(c.k)} · ${esc(v.k)} : ${pct(s)} de la variété">${x?fmt(x):''}</td>`}).join('')+'</tr>';
+  }
+  if(rest.length){ h+=`<tr><td><i>${rest.length} autres clients</i></td><td>${fmt(rest.reduce((s,c)=>s+c[meas],0))}</td>`+vs.map(v=>{const x=rest.reduce((s,c)=>s+(cell.get(c.k+'|'+v.k)||0),0);return `<td class="h">${x?fmt(x):''}</td>`}).join('')+'</tr>' }
+  tblMat.innerHTML=h+'</table>';
+}
+
+function rSea(rs,gk,meas){
+  const g=group(rs,gk).sort((a,b)=>b.ca-a.ca);
+  const ms=[...Array(12).keys()].filter(i=>rs.some(r=>r.m==i));
+  const key=meas=='u'?'monthsU':'months';
+  let h='<table class="heat"><tr><th>'+(gk=='cult'?'Culture':'Produit')+'</th>'+ms.map(i=>`<th>${MONTHS[i]}</th>`).join('')+'<th>Total</th></tr>';
+  for(const x of g){ const mx=Math.max(...x[key])||1;
+    h+=`<tr><td>${esc(x.k)}</td>`+ms.map(i=>{const v=x[key][i];return `<td class="h" style="background:${v?`rgba(47,107,58,${.08+.8*v/mx})`:''};color:${v/mx>.6?'#fff':''}">${v?n0(v):''}</td>`}).join('')+`<td><b>${n0(meas=='u'?x.u:x.ca)}</b></td></tr>`; }
+  const tm=ms.map(i=>g.reduce((s,x)=>s+x[key][i],0));
+  h+='<tr class="grp"><td>Total</td>'+tm.map(v=>`<td>${n0(v)}</td>`).join('')+`<td>${n0(tm.reduce((a,b)=>a+b,0))}</td></tr>`;
+  tblSea.innerHTML=h+'</table>';
+  const w=g.map(x=>{const ws=[...x.weeks.entries()].sort();const vals=ws.map(e=>e[1]);const pk=ws.reduce((a,b)=>b[1]>a[1]?b:a,['',0]);
+    return {k:x.k,nw:ws.length,avg:vals.length?x.u/vals.length:0,pk:pk[1],pkw:pk[0],first:ws[0]?.[0]||'',last:ws[ws.length-1]?.[0]||'',u:x.u}});
+  sortable('wk',null,w,'u');
+  const cols=[{t:gk=='cult'?'Culture':'Produit',k:'k',l:1},{t:'Unités',k:'u'},{t:'Semaines actives',k:'nw'},{t:'Moy./semaine',k:'avg'},{t:'Pic hebdo',k:'pk'},{t:'Semaine du pic',k:'pkw',l:1},{t:'1re vente',k:'first',l:1},{t:'Dernière vente',k:'last',l:1}];
+  tblWeek.innerHTML='<table>'+th('wk',cols)+w.map(x=>`<tr><td>${esc(x.k)}</td><td>${n0(x.u)}</td><td>${x.nw}</td><td>${n1(x.avg)}</td><td>${n0(x.pk)}</td><td class="l">${x.pkw}</td><td class="l">${x.first}</td><td class="l">${x.last}</td></tr>`).join('')+'</table>';
+}
+
+function planState(){ try{ return JSON.parse(lsGet(LS_PLAN)||'{}') }catch(e){ return {} } }
+function rPlan(rs){
+  const g=group(rs,'cult').sort((a,b)=>b.ca-a.ca), P=planState();
+  const ms=[...Array(12).keys()].filter(i=>rs.some(r=>r.m==i));
+  let h='<table><tr><th>Culture</th><th>Unités 2026</th><th>CA 2026</th><th>Évolution %</th><th>Unités 2027</th><th>CA 2027*</th>'+ms.map(i=>`<th>${MONTHS[i]}</th>`).join('')+'</tr>';
+  let T={u:0,ca:0,u7:0,ca7:0,m:ms.map(()=>0)};
+  for(const x of g){ const e=+(P[x.k]??0), f=1+e/100;
+    T.u+=x.u;T.ca+=x.ca;T.u7+=x.u*f;T.ca7+=x.ca*f;
+    h+=`<tr><td>${esc(x.k)}</td><td>${n0(x.u)}</td><td>${eur(x.ca)}</td><td><input type="number" step="5" value="${e}" data-c="${esc(x.k)}" style="width:72px;text-align:right"></td><td><b>${n0(x.u*f)}</b></td><td>${eur(x.ca*f)}</td>`+ms.map((i,j)=>{const v=x.monthsU[i]*f;T.m[j]+=v;return `<td>${v?n0(v):''}</td>`}).join('')+'</tr>'; }
+  h+=`<tr class="grp"><td>Total</td><td>${n0(T.u)}</td><td>${eur(T.ca)}</td><td>${T.ca?pct(T.ca7/T.ca-1):''}</td><td>${n0(T.u7)}</td><td>${eur(T.ca7)}</td>`+T.m.map(v=>`<td>${n0(v)}</td>`).join('')+'</tr></table><p class="note">* CA 2027 à prix 2026 constants. Les unités mensuelles 2027 reprennent la saisonnalité 2026.</p>';
+  tblPlan.innerHTML=h;
+  tblPlan.querySelectorAll('input[data-c]').forEach(inp=>inp.onchange=()=>{const P=planState();P[inp.dataset.c]=+inp.value;lsSet(LS_PLAN,JSON.stringify(P));render()});
+  S.planRows={g,ms,P};
+}
+pApply.onclick=()=>{ const P={}; group(rows(),'cult').forEach(x=>P[x.k]=+pGlob.value); lsSet(LS_PLAN,JSON.stringify(P)); render() };
+pExport.onclick=()=>{ const {g,ms}=S.planRows, P=planState();
+  const lines=[['Culture','Unites 2026','CA 2026','Evolution %','Unites 2027','CA 2027',...ms.map(i=>MONTHS[i]+' 2027')].join(';')];
+  g.forEach(x=>{const f=1+(+(P[x.k]??0))/100; lines.push([x.k,Math.round(x.u),x.ca.toFixed(2).replace('.',','),P[x.k]??0,Math.round(x.u*f),(x.ca*f).toFixed(2).replace('.',','),...ms.map(i=>Math.round(x.monthsU[i]*f))].join(';'))});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\n')],{type:'text/csv'})); a.download='plan_assolement_2027_st_ouen.csv'; a.click(); };
+
+function detailVar(v,gk){
+  const rs=rows().filter(r=>r[gk]==v), tot=rs.reduce((s,r)=>s+r.ca,0);
+  const g=group(rs,'client').sort((a,b)=>b.ca-a.ca);
+  const fm=group(rs,'fmt').sort((a,b)=>b.ca-a.ca);
+  const prods=gk=='cult'?group(rs,'var').sort((a,b)=>b.ca-a.ca):[];
+  detail.innerHTML=`<button class="x" onclick="detail.classList.add('hide')">Fermer</button><h3>${esc(v)}</h3><p class="note">${eur(tot)} · ${n0(rs.reduce((s,r)=>s+r.u,0))} unités · ${g.length} clients</p>`+
+   (prods.length>1?'<h4>Produits</h4><table>'+prods.map(x=>`<tr><td>${esc(x.k)}</td><td>${eur(x.ca)}</td><td>${n0(x.u)} u.</td></tr>`).join('')+'</table>':'')+
+   '<h4>Formats</h4><table>'+fm.map(x=>`<tr><td>${esc(x.k||'—')}</td><td>${eur(x.ca)}</td><td>${n0(x.u)} u.</td></tr>`).join('')+'</table>'+
+   '<h4>Clients</h4><table><tr><th>Client</th><th>CA</th><th>%</th><th>Unités</th><th>Lignes</th></tr>'+g.map(x=>`<tr><td>${esc(x.k)}</td><td>${eur(x.ca)}</td><td>${pct(tot?x.ca/tot:0)}</td><td>${n0(x.u)}</td><td>${x.lines}</td></tr>`).join('')+'</table>';
+  detail.classList.remove('hide');
+}
+function detailCli(c,gk){
+  const rs=rows().filter(r=>r.client==c), tot=rs.reduce((s,r)=>s+r.ca,0);
+  const g=group(rs,'var').sort((a,b)=>b.ca-a.ca);
+  const ms=[...Array(12).keys()].filter(i=>rs.some(r=>r.m==i));
+  detail.innerHTML=`<button class="x" onclick="detail.classList.add('hide')">Fermer</button><h3>${esc(c)}</h3><p class="note">${rs[0]?.seg||''} · ${eur(tot)} · ${g.length} produits · ${new Set(rs.map(r=>r.wk)).size} semaines de commande</p>`+
+   '<table><tr><th>Produit</th><th>CA</th><th>%</th><th>Unités</th><th>Prix moy.</th>'+ms.map(i=>`<th>${MONTHS[i]}</th>`).join('')+'</tr>'+
+   g.map(x=>`<tr><td>${esc(x.k)}</td><td>${eur(x.ca)}</td><td>${pct(tot?x.ca/tot:0)}</td><td>${n0(x.u)}</td><td>${x.u-x.free?(x.ca/(x.u-x.free)).toFixed(2)+' €':'–'}</td>`+ms.map(i=>`<td>${x.monthsU[i]?n0(x.monthsU[i]):''}</td>`).join('')+'</tr>').join('')+'</table>';
+  detail.classList.remove('hide');
+}
+
+// ---------- UI ----------
+tabs.onclick=e=>{const b=e.target.closest('button');if(!b)return;S.tab=b.dataset.t;tabs.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x==b));document.querySelectorAll('main section').forEach(s=>s.classList.toggle('hide',s.id!='t-'+S.tab));render()};
+['fFrom','fTo','fSeg','fGroup','fMeas','fTopN'].forEach(id=>document.getElementById(id).onchange=render);
+fQ.oninput=render;
+btnLoad.onclick=()=>file.click();
+file.onchange=()=>readFile(file.files[0]);
+btnClear.onclick=()=>{ if(confirm('Effacer les données chargées sur cet ordinateur ?')){ lsDel(LS_DATA); location.reload() } };
+function readFile(f){ if(!f) return; const rd=new FileReader(); rd.onload=()=>{ if(load(rd.result)) lsSet(LS_DATA,rd.result) }; rd.readAsText(f,'utf-8'); }
+['dragover','dragenter'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+document.addEventListener('dragleave',()=>drop.classList.remove('over'));
+document.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');readFile(e.dataTransfer.files[0])});
+document.addEventListener('keydown',e=>{if(e.key=='Escape')detail.classList.add('hide')});
+const saved=lsGet(LS_DATA); if(saved) load(saved);
+</script>
+</body>
+</html>
